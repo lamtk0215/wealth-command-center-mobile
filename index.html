@@ -479,10 +479,19 @@
         m6: { amt: 0, count: 0 },
         y1: { amt: 0, count: 0 }
       };
+      const propLabel = translateClass("物業 Property");
       rows.forEach(r => {
         const hkd = r.local * r.fx;
-        if (r.type === "Liability") { liab += hkd; }
-        else {
+        if (r.type === "Liability") {
+          liab += hkd;
+          // Net mortgage directly against Property equity in byClass; deduct all liabilities from byCcy
+          const isMort = (r.cls || "").includes("Mortgage") || (r.cls || "").includes("按揭");
+          const targetCls = isMort ? propLabel : translateClass(r.cls);
+          byClass[targetCls] = (byClass[targetCls] || 0) - hkd;
+          (byClassItems[targetCls] = byClassItems[targetCls] || []).push({ ...r, hkd: -hkd });
+          byCcy[r.ccy] = (byCcy[r.ccy] || 0) - hkd;
+          (byCcyItems[r.ccy] = byCcyItems[r.ccy] || []).push({ ...r, hkd: -hkd });
+        } else {
           assets += hkd;
           const clsLabel = translateClass(r.cls);
           byClass[clsLabel] = (byClass[clsLabel] || 0) + hkd;
@@ -538,14 +547,18 @@
       const netWorthDelta = snap ? (netWorth - snap.netWorth) : 0;
       const netWorthDeltaPct = (snap && Math.abs(snap.netWorth) > 0) ? (netWorthDelta / Math.abs(snap.netWorth) * 100) : 0;
       const daysSinceUpdate = snap && snap.updatedAt ? Math.max(0, Math.floor((nowMs - snap.updatedAt) / 86400000)) : 0;
+      const netClassEntries = Object.entries(byClass).filter(([, v]) => v > 0);
+      const netClassTotal = netClassEntries.reduce((s, [, v]) => s + v, 0);
+      const netCcyEntries = Object.entries(byCcy).filter(([, v]) => v > 0);
+      const netCcyTotal = netCcyEntries.reduce((s, [, v]) => s + v, 0);
       return {
         rows, assets, liab, netWorth, netWorthDelta, netWorthDeltaPct, daysSinceUpdate, liquid, annualPassive,
         fixedAssetHkd, currentCashHkd, unlock, fireTarget,
         avgYield: liquid ? (annualPassive / liquid * 100) : 0,
         firePct: fireTarget > 0 ? Math.min(100, liquid / fireTarget * 100) : 0,
         dpsList, idleAssets, idleTotalHkd,
-        classList: Object.entries(byClass).map(([k, v]) => ({ k, v, pct: assets ? v / assets * 100 : 0, items: (byClassItems[k] || []).sort((a,b)=>b.hkd-a.hkd) })).sort((a, b) => b.v - a.v),
-        ccyList: Object.entries(byCcy).map(([k, v]) => ({ k, v, pct: assets ? v / assets * 100 : 0, items: (byCcyItems[k] || []).sort((a,b)=>b.hkd-a.hkd) })).sort((a, b) => b.v - a.v)
+        classList: netClassEntries.map(([k, v]) => ({ k: k === propLabel && liab > 0 ? (state.lang === 'zh' ? '物業淨值 (已扣按揭)' : 'Property (Net of Mortgage)') : k, v, pct: netClassTotal ? v / netClassTotal * 100 : 0, items: (byClassItems[k] || []).sort((a,b)=>b.hkd-a.hkd) })).sort((a, b) => b.v - a.v),
+        ccyList: netCcyEntries.map(([k, v]) => ({ k, v, pct: netCcyTotal ? v / netCcyTotal * 100 : 0, items: (byCcyItems[k] || []).sort((a,b)=>b.hkd-a.hkd) })).sort((a, b) => b.v - a.v)
       };
     }
 
@@ -1605,7 +1618,7 @@
               <div class="card-header">
                 <div>
                   <div class="card-title">${t.allocTitle}</div>
-                  <div class="card-sub">${state.view}</div>
+                  <div class="card-sub">${state.view} · ${state.lang === 'zh' ? '淨資產口徑（已扣除按揭及負債）' : 'Net Asset Basis (Liabilities & Mortgage Netted)'}</div>
                 </div>
                 <div class="segmented">
                   <button class="seg-btn ${state.allocMode==='class'?'active':''}" onclick="state.allocMode='class';render()">${t.allocClass}</button>
@@ -1804,7 +1817,10 @@
 
               <div class="card">
                 <div class="card-header">
-                  <div class="card-title">${t.holdingsTitle}</div>
+                  <div>
+                    <div class="card-title">${t.holdingsTitle}</div>
+                    <div class="card-sub">${state.lang === 'zh' ? `漲跌幅對比 30 日前 (1M) · 數據來源：${state.techMode==='fx'?'XE.com':'yfinance'}（更新 ${state.lastSync}）` : `% Change vs 30d ago (1M) · Source: ${state.techMode==='fx'?'XE.com':'yfinance'} (Synced ${state.lastSync})`}</div>
+                  </div>
                   <div style="display:flex;align-items:center;gap:6px">
                     <div class="segmented">
                       <button class="seg-btn ${state.techMode==='stock'?'active':''}" onclick="state.techMode='stock';render()">${state.lang==='zh'?'股票/ETF':'Stocks'}</button>
@@ -1835,7 +1851,7 @@
                         <tr>
                           <td>
                             <div style="font-weight:700">${x.sym}</div>
-                            <div style="font-size:10px;color:${x.chg>=0?'#10B981':'#EF4444'}">${x.price} (${x.chg>=0?'+':''}${x.chg}%)</div>
+                            <div style="font-size:10px;color:${x.chg>=0?'#10B981':'#EF4444'}">${x.price} (1M: ${x.chg>=0?'+':''}${x.chg}%)</div>
                           </td>
                           <td><span class="badge ${tBadge}">${x.trend}</span></td>
                           <td class="text-right">${rsiTag}</td>
