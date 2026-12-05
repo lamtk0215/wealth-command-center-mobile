@@ -275,7 +275,7 @@ function buildDashboard(profileId, profileMeta, data, lang = "zh-HK") {
   // Bank accounts
   let totalBankHKD = 0;
   let mlBalanceHKD = 0;
-  const idleByCurrency = {};
+  const idleByCurrencyMap = {};
   const bankAccounts = (data.bank_accounts || []).map((acc) => {
     const bal = Number(acc.balance || 0);
     const ccy = acc.currency || "HKD";
@@ -285,10 +285,26 @@ function buildDashboard(profileId, profileMeta, data, lang = "zh-HK") {
     if (acc.is_mortgage_link) {
       mlBalanceHKD += hkd;
     } else if (bal > 0) {
-      idleByCurrency[ccy] = (idleByCurrency[ccy] || 0) + bal;
+      if (!idleByCurrencyMap[ccy]) {
+        idleByCurrencyMap[ccy] = {
+          currency: ccy,
+          native_amount: 0,
+          hkd_value: 0,
+          sources: [],
+        };
+      }
+      idleByCurrencyMap[ccy].native_amount += bal;
+      idleByCurrencyMap[ccy].hkd_value += hkd;
+      const srcLabel = [acc.institution, acc.account_name].filter(Boolean).join(" ");
+      if (srcLabel && !idleByCurrencyMap[ccy].sources.includes(srcLabel)) {
+        idleByCurrencyMap[ccy].sources.push(srcLabel);
+      }
     }
     return { ...acc, balance: bal, balance_hkd: hkd };
   });
+  const idleByCurrency = Object.values(idleByCurrencyMap).sort(
+    (a, b) => b.hkd_value - a.hkd_value
+  );
 
   // Time deposits & CPIs
   let totalTDHKD = 0;
@@ -372,32 +388,44 @@ function buildDashboard(profileId, profileMeta, data, lang = "zh-HK") {
   if (mlRemainingHeadroomHKD > 10000 && deployableIdleHKD > 10000) {
     const suggested = Math.min(mlRemainingHeadroomHKD, deployableIdleHKD);
     rankedIdeas.push({
-      priority: 1,
+      rank: rankedIdeas.length + 1,
       title: isZh ? "優先填滿按揭掛鈎高息戶口 (Mortgage-Link)" : "Fill Mortgage-Link Headroom First",
-      action: isZh
-        ? `建議將 HK$${Math.round(suggested).toLocaleString()} 閒置現金調撥至 Mortgage-Link，即時賺取 ${prop.mortgage_rate || 3.625}% 無風險免稅年息。`
-        : `Move HK$${Math.round(suggested).toLocaleString()} idle cash into Mortgage-Link for guaranteed ${prop.mortgage_rate || 3.625}% risk-free yield.`,
-      category: "yield",
+      currency: "HKD",
+      rationale: isZh
+        ? `目前 Mortgage-Link 尚有 HK$${Math.round(mlRemainingHeadroomHKD).toLocaleString()} 免稅高息額度，與按揭利率 ${prop.mortgage_rate || 3.625}% 掛鈎且零風險。`
+        : `You still have HK$${Math.round(mlRemainingHeadroomHKD).toLocaleString()} unused Mortgage-Link capacity earning ${prop.mortgage_rate || 3.625}% tax-free.`,
+      action_plan: isZh
+        ? `建議將 HK$${Math.round(suggested).toLocaleString()} 閒置現金調撥至 Mortgage-Link。`
+        : `Move HK$${Math.round(suggested).toLocaleString()} idle cash into Mortgage-Link.`,
+      suggested_instruments: ["Mortgage-Link"],
     });
   }
   if (maturing14d.length > 0) {
     rankedIdeas.push({
-      priority: 2,
+      rank: rankedIdeas.length + 1,
       title: isZh ? "14 天內到期定存再配置提醒" : "Time Deposits Maturing Within 14 Days",
-      action: isZh
-        ? `未來 14 天有 ${maturing14d.length} 筆定存（共 HK$${Math.round(maturing14dTotalHKD).toLocaleString()}）到期，請提前鎖定續期利率或轉入短期美債 ETF (SGOV)。`
-        : `${maturing14d.length} time deposit(s) totaling HK$${Math.round(maturing14dTotalHKD).toLocaleString()} mature within 14 days. Plan rollover or SGOV deployment.`,
-      category: "liquidity",
+      currency: "HKD / USD",
+      rationale: isZh
+        ? `未來 14 天有 ${maturing14d.length} 筆定存（共 HK$${Math.round(maturing14dTotalHKD).toLocaleString()}）即將到期。`
+        : `${maturing14d.length} time deposit(s) totaling HK$${Math.round(maturing14dTotalHKD).toLocaleString()} mature within 14 days.`,
+      action_plan: isZh
+        ? "提前鎖定續期利率，或將美元資金轉入短期美債 ETF (SGOV) 維持高流動性與息率。"
+        : "Lock in rollover rates early or deploy USD into short-term Treasury ETF (SGOV).",
+      suggested_instruments: ["SGOV", "Time Deposit"],
     });
   }
   if (rankedIdeas.length === 0) {
     rankedIdeas.push({
-      priority: 1,
+      rank: 1,
       title: isZh ? "資產配置健康 · 隨時可新增或更新項目" : "Portfolio Healthy · Ready for Quick Updates",
-      action: isZh
-        ? "點擊右上角「快速更新」即可在手機直接修改持倉、銀行存款、定存或信用卡結欠，所有資料僅保存在您的手機瀏覽器中。"
-        : "Tap Quick Update in the top bar to edit holdings, bank balances, time deposits, or credit cards. All data stays locally on your device.",
-      category: "info",
+      currency: "MULTI",
+      rationale: isZh
+        ? "所有資料僅儲存在您的手機瀏覽器中，不會上傳至任何伺服器。"
+        : "All financial data is stored locally on your device with zero server uploads.",
+      action_plan: isZh
+        ? "點擊右上角「快速更新」即可在手機直接修改持倉、銀行存款、定存或信用卡結欠。"
+        : "Tap Quick Update in the top bar to edit holdings, bank balances, time deposits, or credit cards.",
+      suggested_instruments: ["VOO", "SGOV", "GLD"],
     });
   }
 
