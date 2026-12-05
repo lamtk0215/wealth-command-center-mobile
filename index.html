@@ -356,6 +356,7 @@
       modalIsNew: false,
       showChangePinModal: false,
       showFireModal: false,
+      showCashFlowModal: false,
       // Cash Simulator state (strict <= 100% total)
       cashPool: 0,
       simAssets: JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS)),
@@ -1401,6 +1402,17 @@
       render();
     }
 
+    function handleSaveCashFlowSettings(e) {
+      e.preventDefault();
+      const fixInc = parseFloat(document.getElementById("cfMonthlyFixedInc").value);
+      const annExp = parseFloat(document.getElementById("cfAnnualExp").value);
+      state.monthlyFixedIncomeHkd = (!isNaN(fixInc) && fixInc >= 0) ? fromReportCcy(fixInc) : 0;
+      state.annualExpenseHkd = (!isNaN(annExp) && annExp > 0) ? fromReportCcy(annExp) : null;
+      state.showCashFlowModal = false;
+      state.notice = state.lang === "zh" ? "✓ 已更新未來 12 個月現金流設定（與 FIRE 年度開支同步）。" : "✓ Updated 12-Month Cash Flow settings (synced with FIRE annual expense).";
+      render();
+    }
+
     function render() {
       const t = T[state.lang];
       const root = document.getElementById("app");
@@ -1655,11 +1667,16 @@
               <div class="card-header">
                 <div>
                   <div class="card-title">${t.calTitle}</div>
-                  <div class="card-sub">Monthly Passive Avg: ${fmtHKD(st.annualPassive / 12)}</div>
+                  <div class="card-sub">
+                    ${state.lang === 'zh'
+                      ? `月均被動收入: ${fmtHKD(st.annualPassive / 12)} · 固定收入: ${fmtHKD(state.monthlyFixedIncomeHkd)}/月 · 12 個月總開支: ${fmtHKD(getAnnualExpenseHkd())}`
+                      : `Monthly Passive: ${fmtHKD(st.annualPassive / 12)} · Fixed Income: ${fmtHKD(state.monthlyFixedIncomeHkd)}/mo · 12M Expense: ${fmtHKD(getAnnualExpenseHkd())}`}
+                  </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:10px;font-size:11px;color:var(--text-secondary);flex-wrap:wrap">
                   <span style="display:flex;align-items:center;gap:4px"><span class="legend-dot" style="background:#10B981"></span>${t.confirmed}</span>
                   <span style="display:flex;align-items:center;gap:4px"><span class="legend-dot" style="background:#3B82F6"></span>${t.projected}</span>
+                  <button class="icon-btn" style="padding:4px 9px;font-size:11px" onclick="state.showCashFlowModal=true;render()" title="${state.lang === 'zh' ? '設定現金流與開支' : 'Cash Flow Setup'}">⚙️ ${state.lang === 'zh' ? '現金流設定' : 'Cash Flow Setup'}</button>
                   <button class="btn-secondary" style="padding:4px 9px;font-size:11px" onclick="state.tab='tab4';render()">What-If →</button>
                 </div>
               </div>
@@ -1675,20 +1692,7 @@
                 const totalShortage = shortageMonths.reduce((s, x) => s + Math.abs(x.net), 0);
                 const totalSurplus = cfMonths.filter(x => x.net > 0).reduce((s, x) => s + x.net, 0);
                 return `
-                  <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle)">
-                    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
-                      <div style="flex:1;min-width:160px">
-                        <label class="field-label">${state.lang === 'zh' ? `預期每月固定收入 (${state.reportCcy})` : `Expected Monthly Fixed Income (${state.reportCcy})`}</label>
-                        <input type="number" class="num-input" style="padding:7px 10px" value="${Math.round(toReportCcy(moFixHkd))}" onchange="state.monthlyFixedIncomeHkd=fromReportCcy(Math.max(0,parseFloat(this.value)||0));render()" />
-                      </div>
-                      <div style="flex:1;min-width:160px">
-                        <label class="field-label">${state.lang === 'zh' ? `預期每月開支 (${state.reportCcy})` : `Expected Monthly Expense (${state.reportCcy})`}</label>
-                        <input type="number" class="num-input" style="padding:7px 10px" value="${Math.round(toReportCcy(moExpHkd))}" onchange="const v=Math.max(0,parseFloat(this.value)||0);state.annualExpenseHkd=v>0?fromReportCcy(v*12):null;render()" />
-                      </div>
-                      <div style="font-size:11px;color:var(--text-muted);padding-bottom:8px">
-                        ${state.lang === 'zh' ? '淨現金流 = 固定收入 + 被動收入 − 每月開支' : 'Net Cash Flow = Fixed Income + Passive Income − Monthly Expense'}
-                      </div>
-                    </div>
+                  <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-subtle)">
                     ${shortageMonths.length > 0 ? `
                       <div style="padding:10px 12px;border-radius:8px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.4);font-size:12px;color:#EF4444;margin-bottom:10px;font-weight:600">
                         ⚠️ ${state.lang === 'zh'
@@ -2242,6 +2246,29 @@
               <input id="fireCustomTarget" type="number" step="any" class="num-input" style="padding:10px;margin-bottom:14px" value="${state.fireTargetHkd ? Math.round(toReportCcy(state.fireTargetHkd)) : ''}" placeholder="${Math.round(toReportCcy(getAnnualExpenseHkd() * 25)).toLocaleString()}" />
               <div style="display:flex;justify-content:flex-end;gap:8px">
                 <button type="button" class="btn-secondary" onclick="state.annualExpenseHkd=null;state.fireTargetHkd=null;state.showFireModal=false;render()">${state.lang === 'zh' ? '重設為地區中位數' : 'Reset to Local Median'}</button>
+                <button type="submit" class="btn-primary">${state.lang === 'zh' ? '儲存設定' : 'Save'}</button>
+              </div>
+            </form>
+          </div>
+        ` : ""}
+        ${state.showCashFlowModal ? `
+          <div class="modal-backdrop" onclick="if(event.target===this){state.showCashFlowModal=false;render();}">
+            <form class="card modal-card" style="max-width:440px" onsubmit="handleSaveCashFlowSettings(event)" autocomplete="off">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+                <h3 style="font-size:15px;font-weight:700">⚙️ ${state.lang === 'zh' ? '現金流與開支設定 (Cash Flow Setup)' : 'Cash Flow & Expense Setup'}</h3>
+                <button type="button" onclick="state.showCashFlowModal=false;render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
+              </div>
+              <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;line-height:1.5">
+                ${state.lang === 'zh'
+                  ? '公式：<strong>每月淨現金流 = 每月固定收入 + 每月被動收入 − (12 個月總開支 ÷ 12)</strong>。12 個月總開支預設連動 FIRE 年度開支，修改後將自動同步。'
+                  : 'Formula: <strong>Monthly Net Cash Flow = Monthly Fixed Income + Monthly Passive Income − (12M Total Expense ÷ 12)</strong>. 12M Total Expense is linked to your FIRE Annual Expense by default and editable here.'}
+              </p>
+              <label class="field-label">${state.lang === 'zh' ? `預期每月固定收入 (${state.reportCcy})` : `Expected Monthly Fixed Income (${state.reportCcy})`}</label>
+              <input id="cfMonthlyFixedInc" type="number" step="any" class="num-input" style="padding:10px;margin-bottom:12px" value="${Math.round(toReportCcy(state.monthlyFixedIncomeHkd || 0))}" />
+              <label class="field-label">${state.lang === 'zh' ? `12 個月預期總開支 (${state.reportCcy}，預設連動 FIRE 年度開支)` : `12-Month Total Expected Expense (${state.reportCcy}, linked to FIRE Annual Expense)`}</label>
+              <input id="cfAnnualExp" type="number" step="any" class="num-input" style="padding:10px;margin-bottom:14px" value="${Math.round(toReportCcy(getAnnualExpenseHkd()))}" />
+              <div style="display:flex;justify-content:flex-end;gap:8px">
+                <button type="button" class="btn-secondary" onclick="state.showCashFlowModal=false;render()">${state.lang === 'zh' ? '取消' : 'Cancel'}</button>
                 <button type="submit" class="btn-primary">${state.lang === 'zh' ? '儲存設定' : 'Save'}</button>
               </div>
             </form>
