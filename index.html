@@ -311,16 +311,22 @@
     const FX_MAP = { HKD: 1.0, USD: 7.78, CAD: 5.65, GBP: 9.92, AUD: 5.12, EUR: 8.45, JPY: 0.052, CNY: 1.08 };
     const PALETTE = ["#3B82F6", "#10B981", "#F59E0B", "#8B5CF6", "#06B6D4", "#EC4899"];
 
+    const DEFAULT_SIM_ASSETS = [
+      { id: "sim-1", name: "SGOV Treasury ETF", yieldPct: 4.85, pct: 40, color: "emerald" },
+      { id: "sim-2", name: "TLT 20+ Yr Bond ETF", yieldPct: 4.40, pct: 20, color: "" },
+      { id: "sim-3", name: "New Time Deposit", yieldPct: 3.80, pct: 25, color: "gold" }
+    ];
+
     const state = {
-      authed: true,
-      vaultHash: "9f86d081",
+      authed: false,
+      vaultHash: "",
       theme: "dark", // "dark" | "light"
       lang: "zh",
       view: "Total",
       tab: "tab1",
       allocMode: "class",
       techMode: "stock", // "stock" | "fx"
-      ledger: JSON.parse(JSON.stringify(SEED_LEDGER)),
+      ledger: [],
       tech: JSON.parse(JSON.stringify(TECH_BASE)),
       fxTech: JSON.parse(JSON.stringify(FX_TECH_BASE)),
       dupIds: [],
@@ -330,12 +336,8 @@
       modalRow: null,
       modalIsNew: false,
       // Cash Simulator state (strict <= 100% total)
-      cashPool: 500000,
-      simAssets: [
-        { id: "sim-1", name: "SGOV Treasury ETF", yieldPct: 4.85, pct: 40, color: "emerald" },
-        { id: "sim-2", name: "TLT 20+ Yr Bond ETF", yieldPct: 4.40, pct: 20, color: "" },
-        { id: "sim-3", name: "New Time Deposit", yieldPct: 3.80, pct: 25, color: "gold" }
-      ],
+      cashPool: 0,
+      simAssets: JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS)),
       newSimName: "",
       newSimYield: "4.50"
     };
@@ -821,14 +823,60 @@
       return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block">${gridLines}${bars}</svg>`;
     }
 
+    function saveVaultData() {
+      if (!state.authed || !state.vaultHash) return;
+      try {
+        localStorage.setItem("wcc_vault_" + state.vaultHash, JSON.stringify({
+          ledger: state.ledger,
+          cashPool: state.cashPool,
+          simAssets: state.simAssets
+        }));
+      } catch (e) { /* ignore storage quota errors */ }
+    }
+
+    function handleSignOut() {
+      saveVaultData();
+      state.authed = false;
+      state.vaultHash = "";
+      state.ledger = [];
+      state.cashPool = 0;
+      state.simAssets = JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+      state.dupIds = [];
+      state.dupScanned = false;
+      state.modalRow = null;
+      state.notice = "";
+      render();
+    }
+
     async function handleBlindLogin(e) {
       e.preventDefault();
       const vid = document.getElementById("loginVid").value.trim().toLowerCase();
       const pin = document.getElementById("loginPin").value;
       const raw = new TextEncoder().encode(vid + ":" + pin);
       const buf = await crypto.subtle.digest("SHA-256", raw);
-      state.vaultHash = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 8);
+      const vaultHash = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 8);
+      state.vaultHash = vaultHash;
+      let loaded = null;
+      try {
+        const saved = localStorage.getItem("wcc_vault_" + vaultHash);
+        if (saved) loaded = JSON.parse(saved);
+      } catch (err) { loaded = null; }
+      if (loaded && Array.isArray(loaded.ledger)) {
+        state.ledger = loaded.ledger;
+        state.cashPool = typeof loaded.cashPool === "number" ? loaded.cashPool : 0;
+        state.simAssets = Array.isArray(loaded.simAssets) ? loaded.simAssets : JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+      } else {
+        // New user: start with completely empty vault (all numbers = 0)
+        state.ledger = [];
+        state.cashPool = 0;
+        state.simAssets = JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+      }
+      state.dupIds = [];
+      state.dupScanned = false;
+      state.modalRow = null;
+      state.notice = "";
       state.authed = true;
+      saveVaultData();
       render();
     }
 
@@ -866,6 +914,7 @@
         return;
       }
 
+      saveVaultData();
       const st = getStats();
       const allocList = state.allocMode === "class" ? st.classList : st.ccyList;
 
@@ -900,7 +949,7 @@
               <span class="badge badge-emerald" title="Auto-refreshes yfinance & XE.com every 5 min">● Live 5m · ${state.lastSync}</span>
               <button class="icon-btn" onclick="toggleTheme()" title="Light / Dark Mode">${state.theme === 'dark' ? '☀️ Light' : '🌙 Dark'}</button>
               <button class="icon-btn" onclick="state.lang=state.lang==='zh'?'en':'zh';render()">${state.lang === 'zh' ? 'EN' : '繁中'}</button>
-              <button class="icon-btn danger" onclick="state.authed=false;render()">${t.signOut}</button>
+              <button class="icon-btn danger" onclick="handleSignOut()">${t.signOut}</button>
             </div>
           </div>
         </header>
