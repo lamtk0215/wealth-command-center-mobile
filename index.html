@@ -284,9 +284,9 @@
     };
 
     const SEED_LEDGER = [
-      { id: "REC-001", type: "Asset", inst: "HSBC 匯豐", cls: "定期/活期", sym: "TD-HSBC", name: "HSBC 3M HKD Time Deposit", ccy: "HKD", local: 620000, fx: 1.0, yld: 0.039, mat: "2027-02-15", src: "OCR_Scan", status: "Confirmed" },
-      { id: "REC-002", type: "Asset", inst: "HSBC 匯豐", cls: "定期/活期", sym: "", name: "HSBC Premier Savings", ccy: "HKD", local: 310000, fx: 1.0, yld: 0.005, mat: "", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-003", type: "Asset", inst: "Standard Chartered 渣打", cls: "定期/活期", sym: "TD-SCB", name: "SCB 6M High-Yield TD", ccy: "HKD", local: 540000, fx: 1.0, yld: 0.0385, mat: "2027-04-20", src: "OCR_Scan", status: "Confirmed" },
+      { id: "REC-001", type: "Asset", inst: "HSBC 匯豐", cls: "定期存款", sym: "TD-HSBC", name: "HSBC 3M HKD Time Deposit", ccy: "HKD", local: 620000, fx: 1.0, yld: 0.039, mat: "2027-02-15", src: "OCR_Scan", status: "Confirmed" },
+      { id: "REC-002", type: "Asset", inst: "HSBC 匯豐", cls: "活期現金", sym: "", name: "HSBC Premier Savings", ccy: "HKD", local: 310000, fx: 1.0, yld: 0.005, mat: "", src: "Manual_Web", status: "Confirmed" },
+      { id: "REC-003", type: "Asset", inst: "Standard Chartered 渣打", cls: "定期存款", sym: "TD-SCB", name: "SCB 6M High-Yield TD", ccy: "HKD", local: 540000, fx: 1.0, yld: 0.0385, mat: "2027-04-20", src: "OCR_Scan", status: "Confirmed" },
       { id: "REC-004", type: "Asset", inst: "IBKR", cls: "債券/SGOV/TLT", sym: "SGOV", name: "iShares 0-3M Treasury ETF", ccy: "USD", local: 64000, fx: 7.78, yld: 0.0485, mat: "", src: "Manual_Web", status: "Confirmed" },
       { id: "REC-005", type: "Asset", inst: "IBKR", cls: "債券/SGOV/TLT", sym: "TLT", name: "iShares 20+ Yr Treasury ETF", ccy: "USD", local: 32000, fx: 7.78, yld: 0.044, mat: "", src: "Manual_Web", status: "Confirmed" },
       { id: "REC-006", type: "Asset", inst: "Longbridge", cls: "股票/ETF", sym: "2800.HK", name: "Tracker Fund of HK", ccy: "HKD", local: 320000, fx: 1.0, yld: 0.034, mat: "", src: "OCR_Scan", status: "Confirmed" },
@@ -333,7 +333,8 @@
       lastBackupAt: null,
       backupReminderDismissed: false,
       isDemo: false,
-      theme: "dark", // "dark" | "light"
+      theme: "light", // "dark" | "light"
+      reportCcy: "HKD", // "HKD" | "USD" | "AUD" | "CAD" | "GBP"
       lang: "zh",
       view: "Total",
       tab: "tab1",
@@ -356,12 +357,65 @@
       newSimYield: "4.50"
     };
 
-    const fmtHKD = (n) => "HK$" + Math.round(n).toLocaleString("en-US");
-    const fmtM = (n) => Math.abs(n) >= 1e6 ? `HK$${(n / 1e6).toFixed(2)}M` : fmtHKD(n);
+    const REPORT_CCYS = ["HKD", "USD", "AUD", "CAD", "GBP"];
+    const CCY_SYM = { HKD: "HK$", USD: "US$", AUD: "A$", CAD: "C$", GBP: "£" };
+    const toReportCcy = (hkd) => hkd / (FX_MAP[state.reportCcy] || 1.0);
+    const fmtHKD = (hkd) => {
+      const sym = CCY_SYM[state.reportCcy] || (state.reportCcy + " ");
+      const val = toReportCcy(hkd);
+      return (val < 0 ? "-" : "") + sym + Math.round(Math.abs(val)).toLocaleString("en-US");
+    };
+    const fmtM = (hkd) => {
+      const sym = CCY_SYM[state.reportCcy] || (state.reportCcy + " ");
+      const val = toReportCcy(hkd);
+      return Math.abs(val) >= 1e6 ? `${val < 0 ? "-" : ""}${sym}${(Math.abs(val) / 1e6).toFixed(2)}M` : fmtHKD(hkd);
+    };
+
+    function translateClass(cls) {
+      if (!cls) return "";
+      const mapZh = {
+        "Fixed Deposit": "定期存款",
+        "Time Deposit": "定期存款",
+        "Current Cash": "活期現金",
+        "Cash": "活期現金",
+        "定期/活期": "定期/活期"
+      };
+      const mapEn = {
+        "定期存款": "Fixed Deposit",
+        "Time Deposit": "Fixed Deposit",
+        "活期現金": "Current Cash",
+        "Cash": "Current Cash",
+        "定期/活期": "Fixed Deposit / Cash",
+        "股票/ETF": "Stocks / ETF",
+        "債券/SGOV/TLT": "Bonds / SGOV / TLT",
+        "強積金 MPF": "MPF",
+        "物業 Property": "Property",
+        "按揭 Mortgage": "Mortgage",
+        "保險 Insurance": "Insurance"
+      };
+      return state.lang === "en" ? (mapEn[cls] || cls) : (mapZh[cls] || cls);
+    }
+
+    function isFixedDepositRow(r) {
+      const c = r.cls || "";
+      return c === "定期存款" || c === "Fixed Deposit" || c === "Time Deposit" || (c === "定期/活期" && !!r.mat);
+    }
+
+    function isCurrentCashRow(r) {
+      const c = r.cls || "";
+      return c === "活期現金" || c === "Current Cash" || c === "Cash" || (c === "定期/活期" && !r.mat);
+    }
+
+    function applyTheme() {
+      document.body.classList.toggle("light-mode", state.theme === "light");
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute("content", state.theme === "light" ? "#F1F5F9" : "#0B0F19");
+    }
+    applyTheme();
 
     function toggleTheme() {
       state.theme = state.theme === "dark" ? "light" : "dark";
-      document.body.classList.toggle("light-mode", state.theme === "light");
+      applyTheme();
       render();
     }
 
@@ -376,20 +430,42 @@
 
     function getStats() {
       const rows = state.ledger.filter(r => state.view === "Total" || (!r.cls.includes("Property") && !r.cls.includes("Mortgage")));
-      let assets = 0, liab = 0, liquid = 0, annualPassive = 0;
+      let assets = 0, liab = 0, liquid = 0, annualPassive = 0, fixedDepositHkd = 0, currentCashHkd = 0;
       const banks = {}, byClass = {}, byCcy = {}, byClassItems = {}, byCcyItems = {};
+      const nowMs = Date.now();
+      const unlock = {
+        m1: { amt: 0, count: 0 },
+        m3: { amt: 0, count: 0 },
+        m6: { amt: 0, count: 0 },
+        y1: { amt: 0, count: 0 }
+      };
       rows.forEach(r => {
         const hkd = r.local * r.fx;
         if (r.type === "Liability") { liab += hkd; }
         else {
           assets += hkd;
-          byClass[r.cls] = (byClass[r.cls] || 0) + hkd;
+          const clsLabel = translateClass(r.cls);
+          byClass[clsLabel] = (byClass[clsLabel] || 0) + hkd;
           byCcy[r.ccy] = (byCcy[r.ccy] || 0) + hkd;
-          (byClassItems[r.cls] = byClassItems[r.cls] || []).push({ ...r, hkd });
+          (byClassItems[clsLabel] = byClassItems[clsLabel] || []).push({ ...r, hkd });
           (byCcyItems[r.ccy] = byCcyItems[r.ccy] || []).push({ ...r, hkd });
           if (!r.cls.includes("MPF") && !r.cls.includes("Property")) liquid += hkd;
-          if (r.cls.includes("定期") || r.cls.includes("活期") || r.cls === "Cash" || r.cls === "Time Deposit") {
+          if (isFixedDepositRow(r) || isCurrentCashRow(r)) {
             banks[r.inst] = (banks[r.inst] || 0) + hkd;
+          }
+          if (isCurrentCashRow(r)) currentCashHkd += hkd;
+          if (isFixedDepositRow(r)) {
+            fixedDepositHkd += hkd;
+            if (r.mat) {
+              const matMs = new Date(r.mat + "T00:00:00").getTime();
+              if (!isNaN(matMs)) {
+                const days = (matMs - nowMs) / 86400000;
+                if (days <= 30) { unlock.m1.amt += hkd; unlock.m1.count++; }
+                if (days <= 90) { unlock.m3.amt += hkd; unlock.m3.count++; }
+                if (days <= 180) { unlock.m6.amt += hkd; unlock.m6.count++; }
+                if (days <= 365) { unlock.y1.amt += hkd; unlock.y1.count++; }
+              }
+            }
           }
           if (r.yld > 0) annualPassive += hkd * r.yld;
         }
@@ -398,13 +474,14 @@
         inst, amt, over: amt > 800000, near: amt >= 680000 && amt <= 800000, barPct: Math.min(100, amt / 1000000 * 100)
       })).sort((a, b) => b.amt - a.amt);
       const idleAssets = rows
-        .filter(r => r.type === "Asset" && !r.cls.includes("Property") && !r.cls.includes("MPF") && (r.yld || 0) <= 0.01)
+        .filter(r => r.type === "Asset" && !r.cls.includes("Property") && !r.cls.includes("MPF") && !isFixedDepositRow(r) && (r.yld || 0) <= 0.01)
         .map(r => ({ ...r, hkd: r.local * r.fx }))
         .sort((a, b) => b.hkd - a.hkd);
       const idleTotalHkd = idleAssets.reduce((s, r) => s + r.hkd, 0);
       const fireTarget = 28000 * 12 * 25;
       return {
         rows, assets, liab, netWorth: assets - liab, liquid, annualPassive,
+        fixedDepositHkd, currentCashHkd, unlock,
         avgYield: liquid ? (annualPassive / liquid * 100) : 0,
         firePct: Math.min(100, liquid / fireTarget * 100),
         dpsList, idleAssets, idleTotalHkd,
@@ -477,7 +554,7 @@
     function openAddModal() {
       state.modalRow = {
         id: "REC-" + Math.floor(100 + Math.random() * 900),
-        type: "Asset", inst: "", cls: "定期/活期", sym: "", name: "",
+        type: "Asset", inst: "", cls: "活期現金", sym: "", name: "",
         ccy: "HKD", local: 100000, fx: 1.0, yld: 0.038, mat: "", src: "Manual_Web", status: "Confirmed"
       };
       state.modalIsNew = true;
@@ -917,7 +994,8 @@
         cashPool: state.cashPool,
         simAssets: state.simAssets,
         lastBackupAt: state.lastBackupAt,
-        isDemo: state.isDemo
+        isDemo: state.isDemo,
+        reportCcy: state.reportCcy
       });
       _saveChain = _saveChain.then(async () => {
         try {
@@ -1207,6 +1285,7 @@
         state.simAssets = Array.isArray(loaded.simAssets) ? loaded.simAssets : JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
         state.lastBackupAt = loaded.lastBackupAt || null;
         state.isDemo = !!loaded.isDemo;
+        if (loaded.reportCcy && REPORT_CCYS.includes(loaded.reportCcy)) state.reportCcy = loaded.reportCcy;
       } else {
         // New user: start with completely empty vault (all numbers = 0)
         state.ledger = [];
@@ -1297,6 +1376,9 @@
                 <button class="seg-btn ${state.view==='Dashboard_Excl_Property'?'active':''}" onclick="state.view='Dashboard_Excl_Property';render()">${t.viewExcl}</button>
               </div>
               <span class="badge badge-emerald" title="Auto-refreshes yfinance & XE.com every 5 min">● Live 5m · ${state.lastSync}</span>
+              <select class="icon-btn" style="padding:5px 8px;font-weight:600;cursor:pointer" onchange="state.reportCcy=this.value;render()" title="${state.lang === 'zh' ? '預設報表貨幣' : 'Reporting Currency'}">
+                ${REPORT_CCYS.map(c => `<option value="${c}" ${state.reportCcy === c ? 'selected' : ''}>${c}</option>`).join("")}
+              </select>
               <button class="icon-btn" onclick="toggleTheme()" title="Light / Dark Mode">${state.theme === 'dark' ? '☀️ Light' : '🌙 Dark'}</button>
               <button class="icon-btn" onclick="state.lang=state.lang==='zh'?'en':'zh';render()">${state.lang === 'zh' ? 'EN' : '繁中'}</button>
               <button class="icon-btn" onclick="state.showChangePinModal=true;render()" title="${state.lang === 'zh' ? '更改密碼' : 'Change Password'}">🔑 ${state.lang === 'zh' ? '改密碼' : 'Change PIN'}</button>
@@ -1382,6 +1464,39 @@
                 <div class="kpi-label"><span>${t.kpiFire}</span><span style="color:#D97706;font-weight:700">${st.firePct.toFixed(1)}%</span></div>
                 <div class="kpi-value" style="color:#F59E0B">${fmtM(st.liquid)}</div>
                 <div class="bar-track"><div class="bar-fill" style="width:${st.firePct}%;background:linear-gradient(90deg,#10B981,#3B82F6,#F59E0B)"></div></div>
+              </div>
+            </section>
+
+            <section class="card" style="margin-bottom:16px">
+              <div class="card-header" style="margin-bottom:12px">
+                <div>
+                  <div class="card-title">🔓 ${state.lang === 'zh' ? '定存到期解鎖流動性預覽 (Fixed Deposit Unlock Schedule)' : 'Fixed Deposit Liquidity Unlock Preview'}</div>
+                  <div class="card-sub">
+                    ${state.lang === 'zh'
+                      ? `即時可用活期現金：<strong style="color:#10B981">${fmtHKD(st.currentCashHkd)}</strong> · 鎖定中定期存款：<strong style="color:#F59E0B">${fmtHKD(st.fixedDepositHkd)}</strong>`
+                      : `Immediate Current Cash: <strong style="color:#10B981">${fmtHKD(st.currentCashHkd)}</strong> · Locked Fixed Deposits: <strong style="color:#F59E0B">${fmtHKD(st.fixedDepositHkd)}</strong>`}
+                  </div>
+                </div>
+                <span class="badge badge-blue">${state.reportCcy}</span>
+              </div>
+              <div class="grid-kpi" style="margin-bottom:0">
+                ${[
+                  [state.lang === 'zh' ? '未來 1 個月解鎖' : 'Upcoming 1 Month', st.unlock.m1, '#10B981'],
+                  [state.lang === 'zh' ? '未來 3 個月解鎖' : 'Upcoming 3 Months', st.unlock.m3, '#3B82F6'],
+                  [state.lang === 'zh' ? '未來 6 個月解鎖' : 'Upcoming 6 Months', st.unlock.m6, '#8B5CF6'],
+                  [state.lang === 'zh' ? '未來 1 年內解鎖' : 'Upcoming 1 Year', st.unlock.y1, '#F59E0B']
+                ].map(([lbl, bucket, col]) => {
+                  const pct = st.fixedDepositHkd > 0 ? Math.min(100, (bucket.amt / st.fixedDepositHkd) * 100) : 0;
+                  return `
+                    <div style="padding:12px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle)">
+                      <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-muted);margin-bottom:6px">
+                        <span>${lbl}</span>
+                        <span style="font-weight:600;color:${col}">${bucket.count} ${state.lang === 'zh' ? '筆' : 'TDs'}</span>
+                      </div>
+                      <div style="font-size:18px;font-weight:800;font-family:monospace;color:${col};margin-bottom:6px">${fmtHKD(bucket.amt)}</div>
+                      <div class="bar-track" style="height:5px"><div class="bar-fill" style="width:${pct.toFixed(1)}%;background:${col}"></div></div>
+                    </div>`;
+                }).join("")}
               </div>
             </section>
 
@@ -1855,7 +1970,7 @@
                 <div>
                   <label class="field-label">Asset Class</label>
                   <select name="cls" class="num-input">
-                    ${['定期/活期','股票/ETF','債券/SGOV/TLT','強積金 MPF','物業 Property','按揭 Mortgage','保險 Insurance'].map(c => `<option value="${c}" ${state.modalRow.cls===c?'selected':''}>${c}</option>`).join("")}
+                    ${['定期存款','活期現金','股票/ETF','債券/SGOV/TLT','強積金 MPF','物業 Property','按揭 Mortgage','保險 Insurance'].map(c => `<option value="${c}" ${state.modalRow.cls===c?'selected':''}>${translateClass(c)}</option>`).join("")}
                   </select>
                 </div>
                 <div>
