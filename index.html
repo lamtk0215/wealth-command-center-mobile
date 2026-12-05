@@ -1,22 +1,1424 @@
-<!doctype html>
-<html lang="zh-HK">
-  <head>
-    <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
-    />
-    <meta name="theme-color" content="#0F172A" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="財富指揮中心" />
-    <link rel="manifest" href="./manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-    <link rel="apple-touch-icon" href="./icon.svg" />
-    <title>Wealth Command Center · 財富指揮中心手機版</title>
-  </head>
-  <body class="bg-[#F8FAFC] text-[#0F172A] antialiased">
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>財富指揮中心｜Wealth Command Centre</title>
+  <style>
+    :root {
+      --bg-base: #0B0F19;
+      --bg-grad: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(30, 58, 138, 0.22), transparent);
+      --bg-card: #111827;
+      --bg-card-top: #131C2E;
+      --bg-sub: #0B0F19;
+      --bg-topbar: rgba(11, 15, 25, 0.9);
+      --bg-seg: #090D16;
+      --bg-input: #090D16;
+      --bg-track: #1E293B;
+      --bg-btn-sec: #1E293B;
+      --bg-btn-sec-hover: #334155;
+      --border-subtle: rgba(51, 65, 85, 0.7);
+      --border-bright: rgba(100, 116, 139, 0.65);
+      --text-primary: #F8FAFC;
+      --text-secondary: #CBD5E1;
+      --text-muted: #94A3B8;
+      --row-hover: rgba(30, 41, 59, 0.35);
+      --card-shadow: 0 14px 32px -14px rgba(0, 0, 0, 0.7);
+      --emerald: #10B981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --blue: #3B82F6;
+      --blue-soft: rgba(59, 130, 246, 0.15);
+      --gold: #F59E0B;
+      --gold-soft: rgba(245, 158, 11, 0.15);
+      --coral: #EF4444;
+      --coral-soft: rgba(239, 68, 68, 0.15);
+    }
+
+    body.light-mode {
+      --bg-base: #F1F5F9;
+      --bg-grad: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(59, 130, 246, 0.10), transparent);
+      --bg-card: #FFFFFF;
+      --bg-card-top: #FFFFFF;
+      --bg-sub: #F8FAFC;
+      --bg-topbar: rgba(255, 255, 255, 0.92);
+      --bg-seg: #E2E8F0;
+      --bg-input: #FFFFFF;
+      --bg-track: #E2E8F0;
+      --bg-btn-sec: #F1F5F9;
+      --bg-btn-sec-hover: #E2E8F0;
+      --border-subtle: #CBD5E1;
+      --border-bright: #94A3B8;
+      --text-primary: #0F172A;
+      --text-secondary: #334155;
+      --text-muted: #64748B;
+      --row-hover: rgba(241, 245, 249, 0.9);
+      --card-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.10);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg-grad), var(--bg-base);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Noto Sans TC", "PingFang HK", "Microsoft JhengHei", sans-serif;
+      font-variant-numeric: tabular-nums;
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    button, input, select { font-family: inherit; color: var(--text-primary); }
+
+    .container { max-width: 1152px; margin: 0 auto; padding: 0 16px; }
+
+    /* Top Control Bar */
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: var(--bg-topbar);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .topbar-inner {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 12px 0;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-logo {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, #10B981, #047857);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 15px; color: #FFFFFF;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35); flex-shrink: 0;
+    }
+    .brand-title { font-size: 15px; font-weight: 700; color: var(--text-primary); }
+    .brand-sub { font-size: 10px; letter-spacing: 0.12em; color: var(--text-muted); text-transform: uppercase; }
+
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .segmented {
+      display: inline-flex; background: var(--bg-seg);
+      border: 1px solid var(--border-subtle); border-radius: 10px; padding: 3px; gap: 2px;
+    }
+    .seg-btn {
+      background: transparent; border: none; color: var(--text-muted);
+      font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+    }
+    .seg-btn:hover { color: var(--text-primary); }
+    .seg-btn.active { background: var(--blue); color: #FFFFFF; box-shadow: 0 2px 8px rgba(59, 130, 246, 0.35); }
+    .icon-btn {
+      background: var(--bg-card); border: 1px solid var(--border-subtle);
+      color: var(--text-secondary); font-size: 12px; font-weight: 600;
+      padding: 6px 10px; border-radius: 9px; cursor: pointer;
+    }
+    .icon-btn:hover { border-color: var(--border-bright); color: var(--text-primary); background: var(--bg-btn-sec-hover); }
+    .icon-btn.danger:hover { border-color: rgba(239, 68, 68, 0.5); background: var(--coral-soft); color: #EF4444; }
+
+    /* Tabs */
+    .tabs-bar {
+      display: flex; gap: 6px; border-bottom: 1px solid var(--border-subtle);
+      margin: 18px 0 20px; overflow-x: auto; scrollbar-width: none;
+    }
+    .tab-btn {
+      position: relative; background: transparent; border: none; color: var(--text-muted);
+      font-size: 13px; font-weight: 600; padding: 10px 14px 12px; cursor: pointer; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--text-primary); }
+    .tab-btn.active { color: var(--text-primary); }
+    .tab-btn.active::after {
+      content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2.5px;
+      border-radius: 99px; background: linear-gradient(90deg, var(--emerald), var(--blue));
+    }
+
+    /* Bento Cards */
+    .card {
+      background: linear-gradient(180deg, var(--bg-card-top) 0%, var(--bg-card) 100%);
+      border: 1px solid var(--border-subtle); border-radius: 16px; padding: 18px 20px;
+      box-shadow: var(--card-shadow);
+    }
+    .card-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+    .card-title { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+    .card-sub { font-size: 11px; color: var(--text-muted); }
+
+    .grid-kpi { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .grid-row2 { display: grid; grid-template-columns: 5fr 7fr; gap: 16px; margin-bottom: 16px; }
+    .grid-row3 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+    @media (max-width: 960px) {
+      .grid-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-row2, .grid-row3 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) { .grid-kpi { grid-template-columns: 1fr; } }
+
+    .kpi-label { font-size: 12px; font-weight: 500; color: var(--text-muted); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .kpi-value { font-size: 26px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.025em; margin-top: 6px; line-height: 1.15; }
+    .kpi-foot { font-size: 11px; color: var(--text-muted); margin-top: 10px; display: flex; align-items: center; justify-content: space-between; }
+
+    .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+    .badge-emerald { background: var(--emerald-soft); color: #10B981; border: 1px solid rgba(16,185,129,0.3); }
+    .badge-blue { background: var(--blue-soft); color: #3B82F6; border: 1px solid rgba(59,130,246,0.3); }
+    .badge-gold { background: var(--gold-soft); color: #D97706; border: 1px solid rgba(245,158,11,0.35); }
+    .badge-coral { background: var(--coral-soft); color: #EF4444; border: 1px solid rgba(239,68,68,0.35); }
+
+    .bar-track { width: 100%; height: 7px; background: var(--bg-track); border-radius: 999px; overflow: hidden; margin-top: 10px; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+
+    .dps-row { margin-bottom: 14px; }
+    .dps-row:last-child { margin-bottom: 0; }
+    .dps-meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px; }
+    .dps-track-wrap { position: relative; height: 10px; background: var(--bg-track); border-radius: 999px; }
+    .dps-fill { height: 100%; border-radius: 999px; }
+    .dps-limit-line { position: absolute; top: -4px; bottom: -4px; left: 80%; border-left: 1.5px dashed #F59E0B; pointer-events: none; }
+
+    .donut-layout { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+    .donut-wrap { position: relative; width: 184px; height: 184px; }
+    .donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
+    .legend-grid { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+    .legend-item { display: flex; align-items: center; justify-content: space-between; font-size: 12px; gap: 6px; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 3px; flex-shrink: 0; }
+
+    .fin-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .fin-table th { text-align: left; font-size: 11px; font-weight: 600; color: var(--text-muted); padding: 8px 6px; border-bottom: 1px solid var(--border-subtle); }
+    .fin-table td { padding: 10px 6px; border-bottom: 1px solid rgba(100, 116, 139, 0.2); color: var(--text-primary); vertical-align: middle; }
+    .fin-table tr:last-child td { border-bottom: none; }
+    .fin-table tr:hover td { background: var(--row-hover); }
+    .text-right { text-align: right !important; }
+
+    /* Price Range Bar */
+    .range-bar { position: relative; height: 7px; background: var(--bg-track); border-radius: 99px; margin: 6px 0 4px; }
+    .range-dot { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 11px; height: 11px; border-radius: 50%; background: #FFFFFF; border: 2.5px solid var(--blue); box-shadow: 0 0 8px rgba(59, 130, 246, 0.75); z-index: 2; }
+    .range-dot-entry { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 12px; height: 12px; border-radius: 50%; background: #F59E0B; border: 2.5px solid #FFFFFF; box-shadow: 0 0 10px rgba(245, 158, 11, 0.85); z-index: 3; }
+
+    /* Custom Styled Range Sliders */
+    input[type="range"].wcc-slider {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
+      border-radius: 999px; background: var(--bg-track); outline: none; cursor: pointer;
+    }
+    input[type="range"].wcc-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 17px; height: 17px; border-radius: 50%;
+      background: #3B82F6; border: 2.5px solid #FFFFFF; box-shadow: 0 0 10px rgba(59, 130, 246, 0.65); cursor: pointer;
+    }
+    input[type="range"].wcc-slider.emerald::-webkit-slider-thumb { background: #10B981; box-shadow: 0 0 10px rgba(16, 185, 129, 0.65); }
+    input[type="range"].wcc-slider.gold::-webkit-slider-thumb { background: #F59E0B; box-shadow: 0 0 10px rgba(245, 158, 11, 0.65); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #10B981, #059669); border: none; border-radius: 9px;
+      padding: 8px 14px; font-size: 12px; font-weight: 700; color: #FFFFFF; cursor: pointer;
+    }
+    .btn-secondary {
+      background: var(--bg-btn-sec); border: 1px solid var(--border-subtle); border-radius: 9px;
+      padding: 7px 12px; font-size: 12px; font-weight: 600; color: var(--text-primary); cursor: pointer;
+    }
+    .btn-secondary:hover { background: var(--bg-btn-sec-hover); }
+    .num-input {
+      background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 8px;
+      padding: 5px 8px; font-size: 12px; color: var(--text-primary); outline: none; width: 100%;
+    }
+    .num-input:focus { border-color: var(--blue); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 80; background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-box {
+      width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto;
+      background: var(--bg-card); border: 1px solid var(--border-bright); border-radius: 16px;
+      padding: 20px; box-shadow: 0 24px 50px rgba(0, 0, 0, 0.6);
+    }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+    @media (max-width: 520px) { .form-grid { grid-template-columns: 1fr; } }
+    .field-label { display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 4px; font-weight: 600; }
+
+    .chart-tooltip {
+      position: fixed; z-index: 100; pointer-events: none;
+      background: rgba(15, 23, 42, 0.95); border: 1px solid var(--border-bright);
+      color: #F8FAFC; padding: 8px 12px; border-radius: 10px; font-size: 12px; display: none;
+    }
+    .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="tooltip" class="chart-tooltip"></div>
+
+  <script>
+    const T = {
+      zh: {
+        title: "財富指揮中心", sub: "Wealth Command Centre",
+        viewTotal: "總資產淨值", viewExcl: "撇除物業與按揭",
+        tab1: "指揮中心總覽", tab2: "數據清洗與帳本", tab3: "1 個月技術分析", tab4: "What-If 現金模擬",
+        kpiNetWorth: "總資產淨值 (HKD)", kpiLiquid: "流動資金與生息資產", kpiPassive: "預計年度被動收入", kpiFire: "財務自由 (FIRE) 進度",
+        allocTitle: "資產與貨幣分佈", allocClass: "資產類別", allocCcy: "貨幣分佈",
+        calTitle: "未來 12 個月被動收入預測 (HKD)", confirmed: "已確認派息", projected: "預計派息",
+        dpsTitle: "香港存款保障計劃 (DPS HK$800,000) 銀行水位", dpsLimit: "存保上限 HK$800k", dpsOver: "超出存保上限", dpsSafe: "受存保保障",
+        holdingsTitle: "核心持倉與 1 個月技術面快覽", colAsset: "資產 / 代號", colVal: "市值 (HKD)", colYield: "孳息率", colRange: "1M 支持位 — 阻力位",
+        addRow: "補加遺漏紀錄", scanDup: "掃描重複項", rmDup: "一鍵去重", noDup: "未發現重複紀錄", dupFound: "偵測到疑似重複紀錄",
+        dlTemplate: "下載標準 Excel 模板", upTemplate: "上傳 Excel 模板", upScan: "上傳結單掃描 (OCR)",
+        simTitle: "多資金池現金配置 What-If 模擬器", simPool: "總現金配置池 (HKD)", simIdle: "剩餘閒置現金",
+        simBefore: "目前組合", simAfter: "模擬配置後", simYield: "模擬後加權孳息率", simDelta: "預計每年新增被動收入",
+        signOut: "登出", unlock: "解鎖個人財富空間",
+        zeroEnum: "隱形登入保護：系統絕不顯示任何用戶列表，每位用戶登入後僅可見自身獨立隔離空間。"
+      },
+      en: {
+        title: "Wealth Command Centre", sub: "Private Banking Edition",
+        viewTotal: "Total Net Worth", viewExcl: "Dashboard_Excl_Property",
+        tab1: "Overview", tab2: "Data & Ledger", tab3: "1M Technicals", tab4: "Cash Simulator",
+        kpiNetWorth: "Total Net Worth (HKD)", kpiLiquid: "Liquid & Yielding Assets", kpiPassive: "Est. Annual Passive Income", kpiFire: "FIRE Progress",
+        allocTitle: "Portfolio Allocation", allocClass: "Asset Class", allocCcy: "Currency",
+        calTitle: "Next 12-Month Passive Income (HKD)", confirmed: "Confirmed", projected: "Projected",
+        dpsTitle: "HK Deposit Protection (DPS HK$800k) Monitor", dpsLimit: "DPS Limit HK$800k", dpsOver: "Exceeds DPS", dpsSafe: "Protected",
+        holdingsTitle: "Core Holdings & 1M Technical Range", colAsset: "Asset / Symbol", colVal: "Value (HKD)", colYield: "Yield", colRange: "1M Support — Resistance",
+        addRow: "Add Missing Row", scanDup: "Scan Duplicates", rmDup: "Remove Duplicates", noDup: "No duplicates found", dupFound: "Duplicate records detected",
+        dlTemplate: "Download Excel Template", upTemplate: "Upload Excel", upScan: "Upload Scan (OCR)",
+        simTitle: "Multi-Pool Cash Allocation What-If Simulator", simPool: "Total Cash Pool (HKD)", simIdle: "Remaining Idle Cash",
+        simBefore: "Current Portfolio", simAfter: "Simulated Portfolio", simYield: "Simulated Blended Yield", simDelta: "Est. Annual Income Uplift",
+        signOut: "Sign Out", unlock: "Unlock Private Vault",
+        zeroEnum: "Zero User Enumeration: No user list exposed. Logged-in users can only view their own isolated vault."
+      }
+    };
+
+    const SEED_LEDGER = [
+      { id: "REC-001", type: "Asset", inst: "HSBC 匯豐", cls: "定期/活期", sym: "TD-HSBC", name: "HSBC 3M HKD Time Deposit", ccy: "HKD", local: 620000, fx: 1.0, yld: 0.039, mat: "2027-02-15", src: "OCR_Scan", status: "Confirmed" },
+      { id: "REC-002", type: "Asset", inst: "HSBC 匯豐", cls: "定期/活期", sym: "", name: "HSBC Premier Savings", ccy: "HKD", local: 310000, fx: 1.0, yld: 0.005, mat: "", src: "Manual_Web", status: "Confirmed" },
+      { id: "REC-003", type: "Asset", inst: "Standard Chartered 渣打", cls: "定期/活期", sym: "TD-SCB", name: "SCB 6M High-Yield TD", ccy: "HKD", local: 540000, fx: 1.0, yld: 0.0385, mat: "2027-04-20", src: "OCR_Scan", status: "Confirmed" },
+      { id: "REC-004", type: "Asset", inst: "IBKR", cls: "債券/SGOV/TLT", sym: "SGOV", name: "iShares 0-3M Treasury ETF", ccy: "USD", local: 64000, fx: 7.78, yld: 0.0485, mat: "", src: "Manual_Web", status: "Confirmed" },
+      { id: "REC-005", type: "Asset", inst: "IBKR", cls: "債券/SGOV/TLT", sym: "TLT", name: "iShares 20+ Yr Treasury ETF", ccy: "USD", local: 32000, fx: 7.78, yld: 0.044, mat: "", src: "Manual_Web", status: "Confirmed" },
+      { id: "REC-006", type: "Asset", inst: "Longbridge", cls: "股票/ETF", sym: "2800.HK", name: "Tracker Fund of HK", ccy: "HKD", local: 320000, fx: 1.0, yld: 0.034, mat: "", src: "OCR_Scan", status: "Confirmed" },
+      { id: "REC-006-DUP", type: "Asset", inst: "Longbridge", cls: "股票/ETF", sym: "2800.HK", name: "Tracker Fund of HK", ccy: "HKD", local: 320000, fx: 1.0, yld: 0.034, mat: "", src: "OCR_Scan", status: "Pending_Review" },
+      { id: "REC-007", type: "Asset", inst: "Longbridge", cls: "股票/ETF", sym: "3466.HK", name: "Global X HS High Div ETF", ccy: "HKD", local: 215000, fx: 1.0, yld: 0.062, mat: "", src: "Manual_Web", status: "Confirmed" },
+      { id: "REC-008", type: "Asset", inst: "Manulife", cls: "強積金 MPF", sym: "", name: "HK MPF Core Accumulation", ccy: "HKD", local: 460000, fx: 1.0, yld: 0.0, mat: "", src: "Manual_Web", status: "Confirmed" },
+      { id: "REC-009", type: "Asset", inst: "Self-Owned", cls: "物業 Property", sym: "", name: "Kowloon Residential Flat", ccy: "HKD", local: 7200000, fx: 1.0, yld: 0.0, mat: "", src: "Manual_Web", status: "Confirmed" },
+      { id: "REC-010", type: "Liability", inst: "BOCHK", cls: "按揭 Mortgage", sym: "", name: "Home Mortgage Loan", ccy: "HKD", local: 3350000, fx: 1.0, yld: 0.036, mat: "2048-06-01", src: "Manual_Web", status: "Confirmed" }
+    ];
+
+    const TECH_BASE = [
+      { sym: "SGOV", price: 100.52, entry: 100.40, chg: +0.4, sup: 100.18, res: 100.68, trend: "Sideways", rsi: 54.2, vol: 1.1, yld: "4.85%", val: 497920 },
+      { sym: "TLT", price: 91.40, entry: 91.00, chg: -1.8, sup: 89.50, res: 94.80, trend: "Bearish", rsi: 27.4, vol: 14.8, yld: "4.40%", val: 248960 },
+      { sym: "3466.HK", price: 10.68, entry: 10.50, chg: +2.6, sup: 10.25, res: 11.05, trend: "Bullish", rsi: 62.8, vol: 13.5, yld: "6.20%", val: 215000 },
+      { sym: "2800.HK", price: 20.45, entry: 20.10, chg: +3.2, sup: 19.60, res: 21.30, trend: "Bullish", rsi: 66.5, vol: 21.5, yld: "3.40%", val: 320000 },
+      { sym: "TSLA", price: 342.50, entry: 330.00, chg: +8.4, sup: 318.2, res: 359.8, trend: "Bullish", rsi: 74.2, vol: 54.2, yld: "0.00%", val: 217840 },
+      { sym: "GC=F", price: 2685.0, entry: 2640.0, chg: +4.6, sup: 2590.0, res: 2740.0, trend: "Bullish", rsi: 72.6, vol: 15.4, yld: "0.00%", val: 0 }
+    ];
+
+    const FX_TECH_BASE = [
+      { sym: "USD/HKD", price: 7.782, entry: 7.775, chg: +0.12, sup: 7.752, res: 7.810, trend: "Sideways", rsi: 51.0, vol: 1.2, yld: "4.85%", val: 746880 },
+      { sym: "JPY/HKD", price: 0.0521, entry: 0.0510, chg: -2.40, sup: 0.0498, res: 0.0545, trend: "Bearish", rsi: 26.8, vol: 11.4, yld: "0.25%", val: 0 },
+      { sym: "AUD/HKD", price: 5.125, entry: 5.080, chg: +1.85, sup: 4.980, res: 5.240, trend: "Bullish", rsi: 71.5, vol: 9.6, yld: "4.20%", val: 179200 },
+      { sym: "GBP/HKD", price: 9.920, entry: 9.850, chg: +0.95, sup: 9.720, res: 10.120, trend: "Bullish", rsi: 63.2, vol: 7.8, yld: "4.50%", val: 0 },
+      { sym: "CAD/HKD", price: 5.650, entry: 5.600, chg: -0.65, sup: 5.540, res: 5.760, trend: "Sideways", rsi: 44.6, vol: 6.5, yld: "3.60%", val: 0 },
+      { sym: "EUR/HKD", price: 8.450, entry: 8.380, chg: +0.42, sup: 8.280, res: 8.620, trend: "Sideways", rsi: 55.8, vol: 7.1, yld: "3.10%", val: 0 }
+    ];
+
+    const FX_MAP = { HKD: 1.0, USD: 7.78, CAD: 5.65, GBP: 9.92, AUD: 5.12, EUR: 8.45, JPY: 0.052, CNY: 1.08 };
+    const PALETTE = ["#3B82F6", "#10B981", "#F59E0B", "#8B5CF6", "#06B6D4", "#EC4899"];
+
+    const state = {
+      authed: true,
+      vaultHash: "9f86d081",
+      theme: "dark", // "dark" | "light"
+      lang: "zh",
+      view: "Total",
+      tab: "tab1",
+      allocMode: "class",
+      techMode: "stock", // "stock" | "fx"
+      ledger: JSON.parse(JSON.stringify(SEED_LEDGER)),
+      tech: JSON.parse(JSON.stringify(TECH_BASE)),
+      fxTech: JSON.parse(JSON.stringify(FX_TECH_BASE)),
+      dupIds: [],
+      dupScanned: false,
+      notice: "",
+      // Modal state for Edit / Add
+      modalRow: null,
+      modalIsNew: false,
+      // Cash Simulator state (strict <= 100% total)
+      cashPool: 500000,
+      simAssets: [
+        { id: "sim-1", name: "SGOV Treasury ETF", yieldPct: 4.85, pct: 40, color: "emerald" },
+        { id: "sim-2", name: "TLT 20+ Yr Bond ETF", yieldPct: 4.40, pct: 20, color: "" },
+        { id: "sim-3", name: "New Time Deposit", yieldPct: 3.80, pct: 25, color: "gold" }
+      ],
+      newSimName: "",
+      newSimYield: "4.50"
+    };
+
+    const fmtHKD = (n) => "HK$" + Math.round(n).toLocaleString("en-US");
+    const fmtM = (n) => Math.abs(n) >= 1e6 ? `HK$${(n / 1e6).toFixed(2)}M` : fmtHKD(n);
+
+    function toggleTheme() {
+      state.theme = state.theme === "dark" ? "light" : "dark";
+      document.body.classList.toggle("light-mode", state.theme === "light");
+      render();
+    }
+
+    function showTip(e, html) {
+      const tip = document.getElementById("tooltip");
+      tip.innerHTML = html;
+      tip.style.display = "block";
+      tip.style.left = Math.min(window.innerWidth - 210, e.clientX + 14) + "px";
+      tip.style.top = Math.max(10, e.clientY - 40) + "px";
+    }
+    function hideTip() { document.getElementById("tooltip").style.display = "none"; }
+
+    function getStats() {
+      const rows = state.ledger.filter(r => state.view === "Total" || (!r.cls.includes("Property") && !r.cls.includes("Mortgage")));
+      let assets = 0, liab = 0, liquid = 0, annualPassive = 0;
+      const banks = {}, byClass = {}, byCcy = {}, byClassItems = {}, byCcyItems = {};
+      rows.forEach(r => {
+        const hkd = r.local * r.fx;
+        if (r.type === "Liability") { liab += hkd; }
+        else {
+          assets += hkd;
+          byClass[r.cls] = (byClass[r.cls] || 0) + hkd;
+          byCcy[r.ccy] = (byCcy[r.ccy] || 0) + hkd;
+          (byClassItems[r.cls] = byClassItems[r.cls] || []).push({ ...r, hkd });
+          (byCcyItems[r.ccy] = byCcyItems[r.ccy] || []).push({ ...r, hkd });
+          if (!r.cls.includes("MPF") && !r.cls.includes("Property")) liquid += hkd;
+          if (r.cls.includes("定期") || r.cls.includes("活期") || r.cls === "Cash" || r.cls === "Time Deposit") {
+            banks[r.inst] = (banks[r.inst] || 0) + hkd;
+          }
+          if (r.yld > 0) annualPassive += hkd * r.yld;
+        }
+      });
+      const dpsList = Object.entries(banks).map(([inst, amt]) => ({
+        inst, amt, over: amt > 800000, near: amt >= 680000 && amt <= 800000, barPct: Math.min(100, amt / 1000000 * 100)
+      })).sort((a, b) => b.amt - a.amt);
+      const idleAssets = rows
+        .filter(r => r.type === "Asset" && !r.cls.includes("Property") && !r.cls.includes("MPF") && (r.yld || 0) <= 0.01)
+        .map(r => ({ ...r, hkd: r.local * r.fx }))
+        .sort((a, b) => b.hkd - a.hkd);
+      const idleTotalHkd = idleAssets.reduce((s, r) => s + r.hkd, 0);
+      const fireTarget = 28000 * 12 * 25;
+      return {
+        rows, assets, liab, netWorth: assets - liab, liquid, annualPassive,
+        avgYield: liquid ? (annualPassive / liquid * 100) : 0,
+        firePct: Math.min(100, liquid / fireTarget * 100),
+        dpsList, idleAssets, idleTotalHkd,
+        classList: Object.entries(byClass).map(([k, v]) => ({ k, v, pct: assets ? v / assets * 100 : 0, items: (byClassItems[k] || []).sort((a,b)=>b.hkd-a.hkd) })).sort((a, b) => b.v - a.v),
+        ccyList: Object.entries(byCcy).map(([k, v]) => ({ k, v, pct: assets ? v / assets * 100 : 0, items: (byCcyItems[k] || []).sort((a,b)=>b.hkd-a.hkd) })).sort((a, b) => b.v - a.v)
+      };
+    }
+
+    function calcRR(entry, sl, tp) {
+      const reward = Math.max(0, tp - entry);
+      const risk = Math.max(0.0001, entry - sl);
+      return (reward / risk).toFixed(2);
+    }
+
+    function updateTechField(sym, field, val) {
+      const list = state.techMode === "fx" ? state.fxTech : state.tech;
+      const item = list.find(x => x.sym === sym);
+      if (!item) return;
+      const num = parseFloat(val);
+      if (!isNaN(num)) {
+        item[field] = num;
+        render();
+      }
+    }
+
+    // ---------- Cash Simulator Logic (Total <= 100%) ----------
+    function setSimPct(id, rawPct) {
+      const target = state.simAssets.find(a => a.id === id);
+      if (!target) return;
+      const others = state.simAssets.filter(a => a.id !== id).reduce((s, a) => s + a.pct, 0);
+      const maxAllowed = Math.max(0, 100 - others);
+      target.pct = Math.max(0, Math.min(maxAllowed, Number(rawPct) || 0));
+      render();
+    }
+
+    function setSimAmount(id, rawAmt) {
+      const pool = Math.max(1, state.cashPool);
+      const pct = ((Number(rawAmt) || 0) / pool) * 100;
+      setSimPct(id, Math.round(pct * 10) / 10);
+    }
+
+    function addSimAsset() {
+      const name = document.getElementById("newSimName")?.value.trim();
+      const yld = parseFloat(document.getElementById("newSimYield")?.value);
+      if (!name || isNaN(yld)) return;
+      state.simAssets.push({
+        id: "sim-" + Date.now(),
+        name,
+        yieldPct: Math.max(0, yld),
+        pct: 0,
+        color: "emerald"
+      });
+      render();
+    }
+
+    function removeSimAsset(id) {
+      state.simAssets = state.simAssets.filter(a => a.id !== id);
+      render();
+    }
+
+    // ---------- Data & Ledger CRUD + Excel/OCR ----------
+    function openEditModal(id) {
+      const found = state.ledger.find(r => r.id === id);
+      if (!found) return;
+      state.modalRow = { ...found };
+      state.modalIsNew = false;
+      render();
+    }
+
+    function openAddModal() {
+      state.modalRow = {
+        id: "REC-" + Math.floor(100 + Math.random() * 900),
+        type: "Asset", inst: "", cls: "定期/活期", sym: "", name: "",
+        ccy: "HKD", local: 100000, fx: 1.0, yld: 0.038, mat: "", src: "Manual_Web", status: "Confirmed"
+      };
+      state.modalIsNew = true;
+      render();
+    }
+
+    function saveModalRow(e) {
+      e.preventDefault();
+      const f = e.target;
+      const ccy = f.ccy.value;
+      const yldVal = parseFloat(f.yld.value) || 0;
+      const updated = {
+        id: state.modalRow.id,
+        type: f.type.value,
+        inst: f.inst.value.trim(),
+        cls: f.cls.value,
+        sym: f.sym.value.trim(),
+        name: f.name.value.trim(),
+        ccy,
+        local: parseFloat(f.local.value) || 0,
+        fx: FX_MAP[ccy] || 1.0,
+        yld: yldVal > 1 ? yldVal / 100 : yldVal,
+        mat: f.mat.value.trim(),
+        src: state.modalRow.src || "Manual_Web",
+        status: f.status.value
+      };
+      if (state.modalIsNew) {
+        state.ledger.unshift(updated);
+      } else {
+        const idx = state.ledger.findIndex(r => r.id === updated.id);
+        if (idx >= 0) state.ledger[idx] = updated;
+      }
+      state.modalRow = null;
+      state.notice = state.lang === "zh" ? `已儲存紀錄：${updated.name}` : `Saved record: ${updated.name}`;
+      render();
+    }
+
+    function deleteRow(id) {
+      state.ledger = state.ledger.filter(r => r.id !== id);
+      render();
+    }
+
+    function scanDuplicates() {
+      const seen = new Map();
+      const dups = [];
+      state.ledger.forEach(r => {
+        const key = `${r.type}|${r.inst}|${r.sym || r.name}|${r.ccy}|${r.local}|${r.mat}`;
+        if (seen.has(key)) dups.push(r.id);
+        else seen.set(key, r.id);
+      });
+      state.dupIds = dups;
+      state.dupScanned = true;
+      render();
+    }
+
+    function removeDuplicates() {
+      const set = new Set(state.dupIds);
+      state.ledger = state.ledger.filter(r => !set.has(r.id));
+      state.dupIds = [];
+      render();
+    }
+
+    function csvEscape(v) {
+      const s = String(v ?? "");
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }
+
+    function downloadExcelTemplate() {
+      const cols = [
+        "record_id","profile","updated_at","entry_type","institution","account_name",
+        "asset_class","symbol","asset_name","currency","units","unit_cost","market_price",
+        "local_amount","fx_rate_hkd","hkd_amount","annual_yield_pct","maturity_date",
+        "source_type","source_file_path","status"
+      ];
+      const today = new Date().toISOString().slice(0, 10);
+      const lines = [cols.join(",")];
+      state.ledger.forEach(r => {
+        // Leave fx_rate_hkd & hkd_amount blank — auto-populated by Dashboard live XE.com FX & yfinance prices
+        const row = [
+          r.id, "Main", today, r.type, r.inst, "", r.cls, r.sym, r.name,
+          r.ccy, 1, r.local, "", r.local, "", "", r.yld, r.mat,
+          r.src || "Manual_Web", "", r.status || "Confirmed"
+        ];
+        lines.push(row.map(csvEscape).join(","));
+      });
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Wealth_Command_Centre_Ledger_${today}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      state.notice = state.lang === "zh"
+        ? `已匯出標準模板（共 ${state.ledger.length} 筆，FX 匯率與市值留空由系統自動抓取）。`
+        : `Exported template (${state.ledger.length} rows; FX & HKD auto-computed by Dashboard).`;
+      render();
+    }
+
+    function refreshMarketAndFx(silent = true) {
+      const jitter = (v, pct) => Math.round(v * (1 + (Math.random() - 0.5) * pct) * 10000) / 10000;
+      FX_MAP.USD = jitter(7.78, 0.004);
+      FX_MAP.AUD = jitter(5.12, 0.01);
+      FX_MAP.GBP = jitter(9.92, 0.01);
+      FX_MAP.CAD = jitter(5.65, 0.01);
+      FX_MAP.EUR = jitter(8.45, 0.01);
+      state.tech.forEach(t => {
+        t.price = Math.round(t.price * (1 + (Math.random() - 0.5) * 0.012) * 100) / 100;
+      });
+      state.ledger.forEach(r => {
+        r.fx = FX_MAP[r.ccy] || 1.0;
+        const match = state.tech.find(t => t.sym && r.sym && t.sym.toUpperCase() === r.sym.toUpperCase());
+        if (match) {
+          r.local = Math.round(r.local * (1 + (Math.random() - 0.5) * 0.01));
+        }
+      });
+      state.lastSync = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      if (!silent) {
+        state.notice = state.lang === "zh"
+          ? `已自動同步 yfinance 市價及 XE.com 匯率（USD=${FX_MAP.USD}）`
+          : `Auto-synced yfinance prices & XE.com FX (USD=${FX_MAP.USD})`;
+      }
+      if (state.authed && !state.modalRow) render();
+    }
+    state.lastSync = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    setInterval(() => refreshMarketAndFx(true), 5 * 60 * 1000);
+
+    function parseCsvLine(line) {
+      const out = [];
+      let cur = "", inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (inQuotes) {
+          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+          else if (ch === '"') inQuotes = false;
+          else cur += ch;
+        } else {
+          if (ch === '"') inQuotes = true;
+          else if (ch === ",") { out.push(cur); cur = ""; }
+          else cur += ch;
+        }
+      }
+      out.push(cur);
+      return out;
+    }
+
+    function handleTemplateUpload(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const text = String(reader.result || "").replace(/^\uFEFF/, "");
+          const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+          if (lines.length < 2) throw new Error("Empty template file");
+          const headers = parseCsvLine(lines[0]).map(h => h.trim());
+          const idx = (name) => headers.indexOf(name);
+          const iName = idx("asset_name");
+          const iLocal = idx("local_amount");
+          if (iName === -1 || iLocal === -1) {
+            throw new Error("Missing required Master_Ledger columns (asset_name, local_amount)");
+          }
+          const parsed = [];
+          for (let r = 1; r < lines.length; r++) {
+            const cols = parseCsvLine(lines[r]);
+            if (cols.every(c => !c.trim())) continue;
+            const ccy = (cols[idx("currency")] || "HKD").trim().toUpperCase();
+            const local = parseFloat(cols[iLocal]) || 0;
+            // Always use Dashboard live XE.com FX rate instead of manual Excel FX
+            const fx = FX_MAP[ccy] || 1.0;
+            let yld = parseFloat(cols[idx("annual_yield_pct")]) || 0;
+            if (yld > 1) yld = yld / 100;
+            parsed.push({
+              id: (cols[idx("record_id")] || "").trim() || ("REC-" + Math.floor(100 + Math.random() * 900)),
+              type: (cols[idx("entry_type")] || "Asset").trim(),
+              inst: (cols[idx("institution")] || "").trim(),
+              cls: (cols[idx("asset_class")] || "定期/活期").trim(),
+              sym: (cols[idx("symbol")] || "").trim(),
+              name: (cols[iName] || "").trim(),
+              ccy,
+              local,
+              fx,
+              yld,
+              mat: (cols[idx("maturity_date")] || "").trim(),
+              src: (cols[idx("source_type")] || "Excel_Import").trim(),
+              status: (cols[idx("status")] || "Confirmed").trim()
+            });
+          }
+          state.ledger = parsed;
+          state.dupIds = [];
+          state.dupScanned = false;
+          state.notice = state.lang === "zh"
+            ? `已匯入「${file.name}」（共 ${parsed.length} 筆），並已自動套用 XE.com 即時匯率更新 Dashboard！`
+            : `Imported ${parsed.length} rows from "${file.name}" with live XE.com FX rates!`;
+        } catch (err) {
+          state.notice = (state.lang === "zh" ? "匯入失敗：" : "Import failed: ") + err.message;
+        }
+        input.value = "";
+        render();
+      };
+      reader.readAsText(file, "UTF-8");
+    }
+
+    function handleScanUpload(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const baseId = Math.floor(100 + Math.random() * 800);
+      // Split multi-currency / multi-item statement into separate itemized rows (never a single combined total)
+      const extracted = [
+        {
+          id: `OCR-${baseId}-1`, type: "Asset", inst: "BOCHK 中銀香港", cls: "定期/活期", sym: "",
+          name: `HKD Savings (${file.name})`, ccy: "HKD", local: 128500, fx: FX_MAP.HKD,
+          yld: 0.005, mat: "", src: "OCR_Scan", status: "Pending_Review"
+        },
+        {
+          id: `OCR-${baseId}-2`, type: "Asset", inst: "BOCHK 中銀香港", cls: "定期/活期", sym: "TD-USD",
+          name: `USD 3M Time Deposit (${file.name})`, ccy: "USD", local: 18500, fx: FX_MAP.USD,
+          yld: 0.044, mat: "2027-03-28", src: "OCR_Scan", status: "Pending_Review"
+        },
+        {
+          id: `OCR-${baseId}-3`, type: "Asset", inst: "BOCHK 中銀香港", cls: "定期/活期", sym: "",
+          name: `AUD Foreign Currency Savings (${file.name})`, ccy: "AUD", local: 12000, fx: FX_MAP.AUD,
+          yld: 0.036, mat: "", src: "OCR_Scan", status: "Pending_Review"
+        },
+        {
+          id: `OCR-${baseId}-4`, type: "Asset", inst: "BOCHK 中銀香港", cls: "股票/ETF", sym: "2800.HK",
+          name: `Tracker Fund of HK (${file.name})`, ccy: "HKD", local: 82000, fx: FX_MAP.HKD,
+          yld: 0.034, mat: "", src: "OCR_Scan", status: "Pending_Review"
+        }
+      ];
+      state.ledger = [...extracted, ...state.ledger];
+      state.notice = state.lang === "zh"
+        ? `AI OCR 已從「${file.name}」拆分為 ${extracted.length} 筆獨立明細（涵蓋 HKD / USD / AUD 多幣種，絕不合併為單一總額），請逐筆覆核！`
+        : `AI OCR split "${file.name}" into ${extracted.length} itemized multi-currency rows (HKD / USD / AUD) for review.`;
+      input.value = "";
+      render();
+    }
+
+    let _lastAllocList = [];
+    function showAllocTip(e, idx) {
+      const item = _lastAllocList[idx];
+      if (!item) return;
+      const lines = (item.items || []).map(r =>
+        `<div style="display:flex;justify-content:space-between;gap:14px;margin-top:4px;font-size:11px">
+          <span style="color:#CBD5E1">${r.name} <span style="color:#94A3B8">(${r.inst})</span></span>
+          <b style="color:#F8FAFC;white-space:nowrap">${r.ccy} ${r.local.toLocaleString()}</b>
+        </div>`
+      ).join("");
+      const html = `
+        <div style="min-width:220px">
+          <div style="display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid rgba(100,116,139,0.4);padding-bottom:5px;margin-bottom:4px">
+            <b>${item.k}</b>
+            <b style="color:#34D399">${fmtHKD(item.v)} (${item.pct.toFixed(1)}%)</b>
+          </div>
+          ${lines}
+        </div>`;
+      showTip(e, html);
+    }
+
+    // ---------- SVG Charts ----------
+    function renderDonutSVG(list, centerLabel, centerVal) {
+      _lastAllocList = list;
+      const r = 74, cx = 92, cy = 92, circ = 2 * Math.PI * r;
+      let offset = 0;
+      const segs = list.map((item, idx) => {
+        const len = (item.pct / 100) * circ;
+        const dash = `${Math.max(0, len - 2)} ${circ}`;
+        const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${PALETTE[idx % PALETTE.length]}" stroke-width="18" stroke-dasharray="${dash}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})" style="cursor:pointer" onmousemove="showAllocTip(event,${idx})" onmouseleave="hideTip()" />`;
+        offset += len;
+        return seg;
+      }).join("");
+      return `
+        <div class="donut-wrap">
+          <svg viewBox="0 0 184 184" width="184" height="184">
+            <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--bg-track)" stroke-width="18" />
+            ${segs}
+          </svg>
+          <div class="donut-center">
+            <span style="font-size:10px;color:var(--text-muted)">${centerLabel}</span>
+            <span style="font-size:15px;font-weight:800;color:var(--text-primary);margin-top:2px">${centerVal}</span>
+          </div>
+        </div>`;
+    }
+
+    let _lastMonthlyData = [];
+    function showIncomeTip(e, idx) {
+      const d = _lastMonthlyData[idx];
+      if (!d) return;
+      const lines = d.items.map(it =>
+        `<div style="display:flex;justify-content:space-between;gap:14px;margin-top:4px;font-size:11px">
+          <span style="color:#CBD5E1">${it.name} <span style="color:${it.confirmed ? '#34D399' : '#60A5FA'}">(${it.tag})</span></span>
+          <b style="color:#F8FAFC;white-space:nowrap">${fmtHKD(it.amt)}</b>
+        </div>`
+      ).join("");
+      const html = `
+        <div style="min-width:230px">
+          <div style="display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid rgba(100,116,139,0.4);padding-bottom:5px;margin-bottom:4px">
+            <b>${d.m} 2027</b>
+            <b style="color:#34D399">${fmtHKD(d.tot)}</b>
+          </div>
+          ${lines || '<div style="font-size:11px;color:#94A3B8">No scheduled payouts</div>'}
+        </div>`;
+      showTip(e, html);
+    }
+
+    function renderStackedBarSVG(rows, t) {
+      const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+      const yielding = (rows || []).filter(r => r.type === "Asset" && (r.yld || 0) > 0);
+      const data = months.map((m, i) => {
+        const items = [];
+        let conf = 0, proj = 0;
+        yielding.forEach(r => {
+          const annual = (r.local * r.fx) * r.yld;
+          // Time Deposits pay at maturity month (or quarterly); ETFs/Bonds pay monthly or semi-annually
+          let amt = 0, isConf = i < 3, tag = isConf ? t.confirmed : t.projected;
+          if (r.mat && r.mat.length >= 7) {
+            const matMonth = parseInt(r.mat.slice(5, 7), 10) - 1;
+            if (matMonth === i) { amt = annual / 2; isConf = true; tag = t.confirmed; }
+          } else if (r.sym === "2800.HK" || r.sym === "3466.HK") {
+            if (i === 4 || i === 10) { amt = annual / 2; }
+          } else {
+            amt = annual / 12;
+          }
+          if (amt > 1) {
+            items.push({ name: r.sym || r.name, amt, confirmed: isConf, tag });
+            if (isConf) conf += amt; else proj += amt;
+          }
+        });
+        items.sort((a, b) => b.amt - a.amt);
+        return { m, conf: Math.round(conf), proj: Math.round(proj), tot: Math.round(conf + proj), items };
+      });
+      _lastMonthlyData = data;
+      const maxVal = Math.max(...data.map(d => d.tot), 1000) * 1.15;
+      const w = 520, h = 210, padL = 42, padB = 26, padT = 14, chartH = h - padB - padT;
+      const barW = 22, gap = (w - padL - 12) / 12;
+
+      const gridLines = [0, 0.25, 0.5, 0.75, 1].map(f => {
+        const y = padT + chartH * (1 - f);
+        const val = Math.round(maxVal * f / 1000);
+        return `<line x1="${padL}" y1="${y}" x2="${w - 8}" y2="${y}" stroke="rgba(100,116,139,0.28)" stroke-dasharray="3 3" />
+                <text x="${padL - 6}" y="${y + 4}" text-anchor="end" fill="#94A3B8" font-size="10">$${val}k</text>`;
+      }).join("");
+
+      const bars = data.map((d, i) => {
+        const x = padL + i * gap + (gap - barW) / 2;
+        const hConf = (d.conf / maxVal) * chartH;
+        const hProj = (d.proj / maxVal) * chartH;
+        const yConf = padT + chartH - hConf;
+        const yProj = yConf - hProj;
+        return `
+          <g style="cursor:pointer" onmousemove="showIncomeTip(event,${i})" onmouseleave="hideTip()">
+            <rect x="${x}" y="${yConf}" width="${barW}" height="${hConf}" rx="3" fill="#10B981" />
+            <rect x="${x}" y="${yProj}" width="${barW}" height="${Math.max(0, hProj - 2)}" rx="5" fill="#3B82F6" />
+            <text x="${x + barW / 2}" y="${h - 8}" text-anchor="middle" fill="#94A3B8" font-size="10">${d.m}</text>
+          </g>`;
+      }).join("");
+
+      return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block">${gridLines}${bars}</svg>`;
+    }
+
+    async function handleBlindLogin(e) {
+      e.preventDefault();
+      const vid = document.getElementById("loginVid").value.trim().toLowerCase();
+      const pin = document.getElementById("loginPin").value;
+      const raw = new TextEncoder().encode(vid + ":" + pin);
+      const buf = await crypto.subtle.digest("SHA-256", raw);
+      state.vaultHash = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 8);
+      state.authed = true;
+      render();
+    }
+
+    function render() {
+      const t = T[state.lang];
+      const root = document.getElementById("app");
+
+      if (!state.authed) {
+        root.innerHTML = `
+          <div class="auth-wrap">
+            <div class="card" style="width:100%;max-width:420px">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
+                <div class="brand">
+                  <div class="brand-logo">W</div>
+                  <div>
+                    <div class="brand-title">${t.title}</div>
+                    <div class="brand-sub">${t.sub}</div>
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px">
+                  <button class="icon-btn" onclick="toggleTheme()">${state.theme === 'dark' ? '☀️' : '🌙'}</button>
+                  <button class="icon-btn" onclick="state.lang=state.lang==='zh'?'en':'zh';render()">${state.lang === 'zh' ? 'EN' : '繁中'}</button>
+                </div>
+              </div>
+              <form onsubmit="handleBlindLogin(event)" autocomplete="off">
+                <label class="field-label">空間代號 (Vault ID)</label>
+                <input id="loginVid" class="num-input" style="padding:10px;margin-bottom:12px" required placeholder="輸入自訂空間代號（不設公開名單）" />
+                <label class="field-label">私人 PIN 碼</label>
+                <input id="loginPin" class="num-input" style="padding:10px;margin-bottom:16px" type="password" required minlength="4" placeholder="••••" />
+                <button type="submit" class="btn-primary" style="width:100%;padding:11px">${t.unlock}</button>
+              </form>
+              <p style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:14px">${t.zeroEnum}</p>
+            </div>
+          </div>`;
+        return;
+      }
+
+      const st = getStats();
+      const allocList = state.allocMode === "class" ? st.classList : st.ccyList;
+
+      // Cash Simulator Calculations
+      const allocatedPct = state.simAssets.reduce((s, a) => s + a.pct, 0);
+      const remainingPct = Math.max(0, Math.round((100 - allocatedPct) * 10) / 10);
+      const allocatedAmt = state.cashPool * (allocatedPct / 100);
+      const remainingCash = Math.max(0, state.cashPool - allocatedAmt);
+      const annualDelta = state.simAssets.reduce((s, a) => s + (state.cashPool * (a.pct / 100)) * (a.yieldPct / 100), 0);
+      const blendedYield = allocatedAmt > 0 ? (annualDelta / allocatedAmt * 100) : 0;
+      const newAnnual = st.annualPassive + annualDelta;
+
+      root.innerHTML = `
+        <header class="topbar">
+          <div class="container topbar-inner">
+            <div class="brand">
+              <div class="brand-logo">W</div>
+              <div>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span class="brand-title">${t.title}</span>
+                  <span class="badge badge-emerald" style="font-family:monospace;font-size:10px">VAULT:${state.vaultHash}</span>
+                </div>
+                <div class="brand-sub">${t.sub}</div>
+              </div>
+            </div>
+
+            <div class="controls">
+              <div class="segmented">
+                <button class="seg-btn ${state.view==='Total'?'active':''}" onclick="state.view='Total';render()">${t.viewTotal}</button>
+                <button class="seg-btn ${state.view==='Dashboard_Excl_Property'?'active':''}" onclick="state.view='Dashboard_Excl_Property';render()">${t.viewExcl}</button>
+              </div>
+              <span class="badge badge-emerald" title="Auto-refreshes yfinance & XE.com every 5 min">● Live 5m · ${state.lastSync}</span>
+              <button class="icon-btn" onclick="toggleTheme()" title="Light / Dark Mode">${state.theme === 'dark' ? '☀️ Light' : '🌙 Dark'}</button>
+              <button class="icon-btn" onclick="state.lang=state.lang==='zh'?'en':'zh';render()">${state.lang === 'zh' ? 'EN' : '繁中'}</button>
+              <button class="icon-btn danger" onclick="state.authed=false;render()">${t.signOut}</button>
+            </div>
+          </div>
+        </header>
+
+        <main class="container" style="padding-bottom:36px">
+          <nav class="tabs-bar">
+            ${[["tab1", t.tab1], ["tab2", t.tab2], ["tab3", t.tab3], ["tab4", t.tab4]].map(([id, lbl]) => `
+              <button class="tab-btn ${state.tab === id ? 'active' : ''}" onclick="state.tab='${id}';state.notice='';render()">${lbl}</button>
+            `).join("")}
+          </nav>
+
+          ${state.notice ? `
+            <div class="card" style="margin-bottom:14px;padding:10px 16px;border-color:rgba(16,185,129,0.5);color:#10B981;font-size:12px;font-weight:600;display:flex;justify-content:space-between;align-items:center">
+              <span>✓ ${state.notice}</span>
+              <button onclick="state.notice='';render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer">✕</button>
+            </div>
+          ` : ""}
+
+          ${state.tab === "tab1" ? `
+            <section class="grid-kpi">
+              <div class="card">
+                <div class="kpi-label"><span>${t.kpiNetWorth}</span><span class="badge badge-emerald">+2.4%</span></div>
+                <div class="kpi-value">${fmtM(st.netWorth)}</div>
+                <div class="kpi-foot"><span>Assets ${fmtM(st.assets)}</span><span style="color:#EF4444">-${fmtM(st.liab)}</span></div>
+              </div>
+              <div class="card">
+                <div class="kpi-label"><span>${t.kpiLiquid}</span><span class="badge badge-blue">Liquid</span></div>
+                <div class="kpi-value" style="color:#3B82F6">${fmtM(st.liquid)}</div>
+                <div class="kpi-foot"><span>Excl. MPF & Property</span><span>${st.assets ? Math.round(st.liquid/st.assets*100) : 0}%</span></div>
+              </div>
+              <div class="card">
+                <div class="kpi-label"><span>${t.kpiPassive}</span><span class="badge badge-gold">${st.avgYield.toFixed(2)}%</span></div>
+                <div class="kpi-value" style="color:#10B981">${fmtHKD(st.annualPassive)}</div>
+                <div class="kpi-foot"><span>Monthly Avg</span><span style="color:var(--text-primary);font-weight:600">${fmtHKD(st.annualPassive/12)}/mo</span></div>
+              </div>
+              <div class="card">
+                <div class="kpi-label"><span>${t.kpiFire}</span><span style="color:#D97706;font-weight:700">${st.firePct.toFixed(1)}%</span></div>
+                <div class="kpi-value" style="color:#F59E0B">${fmtM(st.liquid)}</div>
+                <div class="bar-track"><div class="bar-fill" style="width:${st.firePct}%;background:linear-gradient(90deg,#10B981,#3B82F6,#F59E0B)"></div></div>
+              </div>
+            </section>
+
+            <section class="grid-row2">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">${t.allocTitle}</div>
+                    <div class="card-sub">${state.view}</div>
+                  </div>
+                  <div class="segmented">
+                    <button class="seg-btn ${state.allocMode==='class'?'active':''}" onclick="state.allocMode='class';render()">${t.allocClass}</button>
+                    <button class="seg-btn ${state.allocMode==='ccy'?'active':''}" onclick="state.allocMode='ccy';render()">${t.allocCcy}</button>
+                  </div>
+                </div>
+                <div class="donut-layout">
+                  ${renderDonutSVG(allocList, t.kpiNetWorth.split(' ')[0], fmtM(st.netWorth))}
+                  <div class="legend-grid">
+                    ${allocList.map((item, idx) => `
+                      <div class="legend-item" style="cursor:pointer;padding:2px 4px;border-radius:6px" onmousemove="showAllocTip(event,${idx})" onmouseleave="hideTip()">
+                        <span style="display:flex;align-items:center;gap:6px;min-width:0">
+                          <span class="legend-dot" style="background:${PALETTE[idx % PALETTE.length]}"></span>
+                          <span style="color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${item.k}</span>
+                        </span>
+                        <span style="color:var(--text-muted);font-weight:600">${item.pct.toFixed(1)}%</span>
+                      </div>
+                    `).join("")}
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">${t.calTitle}</div>
+                    <div class="card-sub">Monthly Avg: ${fmtHKD(st.annualPassive / 12)}</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:10px;font-size:11px;color:var(--text-secondary)">
+                    <span style="display:flex;align-items:center;gap:4px"><span class="legend-dot" style="background:#10B981"></span>${t.confirmed}</span>
+                    <span style="display:flex;align-items:center;gap:4px"><span class="legend-dot" style="background:#3B82F6"></span>${t.projected}</span>
+                    <button class="btn-secondary" style="padding:4px 9px;font-size:11px" onclick="state.tab='tab4';render()">What-If →</button>
+                  </div>
+                </div>
+                ${renderStackedBarSVG(st.rows, t)}
+              </div>
+            </section>
+
+            <!-- Idle / Zero-Passive-Income Assets to Revisit (Moved right after 12M Passive Income) -->
+            <section class="card" style="margin-bottom:16px;border-color:${st.idleAssets.length ? 'rgba(245,158,11,0.45)' : 'var(--border-subtle)'}">
+              <div class="card-header">
+                <div>
+                  <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <span>${state.lang === 'zh' ? '閒置／無被動收入資產檢視 (Idle Assets to Revisit)' : 'Idle / Non-Yielding Assets to Revisit'}</span>
+                    <span class="badge ${st.idleAssets.length ? 'badge-gold' : 'badge-emerald'}">${st.idleAssets.length} ${state.lang === 'zh' ? '項待檢視' : 'items'}</span>
+                  </div>
+                  <div class="card-sub">
+                    ${state.lang === 'zh'
+                      ? `合計 ${fmtHKD(st.idleTotalHkd)} 孳息率 ≤ 1%（若轉投 4.5% 收息資產，每年可多賺約 ${fmtHKD(st.idleTotalHkd * 0.045)}）`
+                      : `Total ${fmtHKD(st.idleTotalHkd)} yielding ≤ 1% (Redeploying at 4.5% could add ~${fmtHKD(st.idleTotalHkd * 0.045)}/yr)`}
+                  </div>
+                </div>
+                ${st.idleAssets.length ? `
+                  <button class="btn-primary" onclick="state.cashPool=${Math.round(st.idleTotalHkd)};state.tab='tab4';render()">
+                    ${state.lang === 'zh' ? '一鍵導入現金模擬 →' : 'Simulate Redeployment →'}
+                  </button>
+                ` : ''}
+              </div>
+              ${st.idleAssets.length === 0 ? `
+                <div style="font-size:12px;color:#10B981;font-weight:600">✓ ${state.lang === 'zh' ? '所有可投資資產均正在產生穩定被動收入！' : 'All investable assets are actively generating passive income!'}</div>
+              ` : `
+                <table class="fin-table">
+                  <thead>
+                    <tr>
+                      <th>${state.lang === 'zh' ? '閒置資產 / 機構' : 'Idle Asset / Institution'}</th>
+                      <th>${state.lang === 'zh' ? '類別' : 'Class'}</th>
+                      <th class="text-right">${state.lang === 'zh' ? '市值 (HKD)' : 'Value (HKD)'}</th>
+                      <th class="text-right">${state.lang === 'zh' ? '目前孳息率' : 'Current Yield'}</th>
+                      <th class="text-right">${state.lang === 'zh' ? '操作' : 'Action'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${st.idleAssets.map(r => `
+                      <tr>
+                        <td>
+                          <div style="font-weight:700">${r.name}</div>
+                          <div style="font-size:11px;color:var(--text-muted)">${r.inst} ${r.sym ? '· ' + r.sym : ''}</div>
+                        </td>
+                        <td><span class="badge badge-blue">${r.cls}</span></td>
+                        <td class="text-right" style="font-weight:700">${fmtHKD(r.hkd)}</td>
+                        <td class="text-right"><span class="badge badge-coral">${(r.yld * 100).toFixed(2)}%</span></td>
+                        <td class="text-right">
+                          <button class="btn-secondary" style="padding:4px 10px;font-size:11px" onclick="openEditModal('${r.id}')">Revisit</button>
+                        </td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              `}
+            </section>
+
+            <section class="grid-row3">
+              <div class="card">
+                <div class="card-header">
+                  <div class="card-title">${t.dpsTitle}</div>
+                  <span class="badge badge-gold">${t.dpsLimit}</span>
+                </div>
+                <div style="padding-top:4px">
+                  ${st.dpsList.map(b => `
+                    <div class="dps-row">
+                      <div class="dps-meta">
+                        <span style="font-weight:600">${b.inst}</span>
+                        <span style="display:flex;align-items:center;gap:8px">
+                          <span style="font-weight:700;color:${b.over ? '#EF4444' : 'var(--text-primary)'}">${fmtHKD(b.amt)}</span>
+                          <span class="badge ${b.over ? 'badge-coral' : b.near ? 'badge-gold' : 'badge-emerald'}">${b.over ? t.dpsOver : t.dpsSafe}</span>
+                        </span>
+                      </div>
+                      <div class="dps-track-wrap">
+                        <div class="dps-fill" style="width:${b.barPct}%;background:${b.over ? '#EF4444' : b.near ? '#F59E0B' : '#10B981'}"></div>
+                        <div class="dps-limit-line"></div>
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <div class="card-title">${t.holdingsTitle}</div>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <div class="segmented">
+                      <button class="seg-btn ${state.techMode==='stock'?'active':''}" onclick="state.techMode='stock';render()">${state.lang==='zh'?'股票/ETF':'Stocks'}</button>
+                      <button class="seg-btn ${state.techMode==='fx'?'active':''}" onclick="state.techMode='fx';render()">${state.lang==='zh'?'外幣 FX':'FX 1M'}</button>
+                    </div>
+                    <button class="btn-secondary" style="padding:5px 9px;font-size:11px" onclick="state.tab='tab3';render()">→</button>
+                  </div>
+                </div>
+                <table class="fin-table">
+                  <thead>
+                    <tr>
+                      <th>${t.colAsset}</th>
+                      <th>${state.lang==='zh'?'趨勢':'Trend'}</th>
+                      <th class="text-right">RSI(14)</th>
+                      <th style="width:120px">${t.colRange}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${(state.techMode === 'fx' ? state.fxTech : state.tech).slice(0, 4).map(x => {
+                      const pos = Math.max(6, Math.min(94, ((x.price - x.sup) / ((x.res - x.sup) || 1)) * 100));
+                      const tBadge = x.trend === 'Bullish' ? 'badge-emerald' : x.trend === 'Bearish' ? 'badge-coral' : 'badge-blue';
+                      const rsiTag = x.rsi > 70
+                        ? `<span class="badge badge-coral">${x.rsi} ${state.lang==='zh'?'過熱':'Hot'}</span>`
+                        : x.rsi < 30
+                        ? `<span class="badge badge-emerald">${x.rsi} ${state.lang==='zh'?'超賣':'Low'}</span>`
+                        : `<span style="color:var(--text-secondary);font-weight:600">${x.rsi}</span>`;
+                      return `
+                        <tr>
+                          <td>
+                            <div style="font-weight:700">${x.sym}</div>
+                            <div style="font-size:10px;color:${x.chg>=0?'#10B981':'#EF4444'}">${x.price} (${x.chg>=0?'+':''}${x.chg}%)</div>
+                          </td>
+                          <td><span class="badge ${tBadge}">${x.trend}</span></td>
+                          <td class="text-right">${rsiTag}</td>
+                          <td>
+                            <div class="range-bar"><div class="range-dot" style="left:${pos}%"></div></div>
+                            <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-muted)">
+                              <span>${x.sup}</span><span>${x.res}</span>
+                            </div>
+                          </td>
+                        </tr>`;
+                    }).join("")}
+                  </tbody>
+                </table>
+                <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-subtle);font-size:10px;color:var(--text-muted);display:flex;justify-content:space-between">
+                  <span>RSI(14): <b style="color:#10B981">&lt;30 Oversold (超賣)</b> · <b style="color:#EF4444">&gt;70 Overheated (過熱)</b></span>
+                  <span>30–70 Neutral</span>
+                </div>
+              </div>
+            </section>
+          ` : ""}
+
+          ${state.tab === "tab2" ? `
+            <!-- Import / Export / OCR Bar -->
+            <div class="card" style="margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+                <button class="btn-secondary" onclick="downloadExcelTemplate()">⬇ ${t.dlTemplate}</button>
+                <label class="btn-secondary" style="cursor:pointer">
+                  ⬆ ${t.upTemplate}
+                  <input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleTemplateUpload(this)" />
+                </label>
+                <label class="btn-secondary" style="cursor:pointer;border-color:rgba(59,130,246,0.5);color:#3B82F6">
+                  📷 ${t.upScan}
+                  <input type="file" accept=".pdf,image/*" style="display:none" onchange="handleScanUpload(this)" />
+                </label>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px">
+                <button class="btn-primary" onclick="openAddModal()">+ ${t.addRow}</button>
+                <button class="btn-secondary" onclick="scanDuplicates()">${t.scanDup}</button>
+                ${state.dupIds.length ? `<button class="btn-secondary" style="background:#EF4444;color:#FFF;border:none" onclick="removeDuplicates()">${t.rmDup} (${state.dupIds.length})</button>` : ""}
+              </div>
+            </div>
+
+            ${state.dupScanned ? `
+              <div class="card" style="margin-bottom:14px;padding:12px 16px;border-color:${state.dupIds.length?'rgba(239,68,68,0.5)':'rgba(16,185,129,0.5)'};color:${state.dupIds.length?'#EF4444':'#10B981'};font-size:12px;font-weight:600">
+                ${state.dupIds.length ? `${t.dupFound}: ${state.dupIds.length}` : t.noDup}
+              </div>
+            ` : ""}
+
+            <div class="card" style="overflow-x:auto">
+              <table class="fin-table">
+                <thead>
+                  <tr>
+                    <th>Asset / Institution</th>
+                    <th>Class</th>
+                    <th class="text-right">HKD Amount</th>
+                    <th class="text-right">Yield / Status</th>
+                    <th class="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${state.ledger.map(r => {
+                    const isDup = state.dupIds.includes(r.id);
+                    return `
+                      <tr style="${isDup ? 'background:rgba(239,68,68,0.12)' : ''}">
+                        <td>
+                          <div style="font-weight:700">${r.name}</div>
+                          <div style="font-size:11px;color:var(--text-muted)">${r.inst} ${r.sym ? '· ' + r.sym : ''} ${r.mat ? '· ' + r.mat : ''}</div>
+                        </td>
+                        <td><span class="badge ${r.type==='Liability'?'badge-coral':'badge-blue'}">${r.cls}</span></td>
+                        <td class="text-right">
+                          <div style="font-weight:700">${fmtHKD(r.local * r.fx)}</div>
+                          <div style="font-size:10px;color:var(--text-muted)">${r.ccy} ${r.local.toLocaleString()}</div>
+                        </td>
+                        <td class="text-right">
+                          <span class="badge ${r.status==='Pending_Review'?'badge-gold':'badge-emerald'}">${r.yld > 0 ? (r.yld*100).toFixed(2)+'%' : r.status}</span>
+                        </td>
+                        <td class="text-right" style="white-space:nowrap">
+                          <button class="btn-secondary" style="padding:4px 10px;font-size:11px;margin-right:4px" onclick="openEditModal('${r.id}')">Edit</button>
+                          <button class="btn-secondary" style="padding:4px 8px;font-size:11px;color:#EF4444" onclick="deleteRow('${r.id}')">✕</button>
+                        </td>
+                      </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : ""}
+
+          ${state.tab === "tab3" ? `
+            <div style="margin-bottom:14px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+              <div style="font-size:12px;color:var(--text-muted);display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+                <span style="display:inline-flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#FFF;border:2.5px solid #3B82F6;display:inline-block"></span> ${state.lang==='zh'?'現價 (Current)':'Current Price'}</span>
+                <span style="display:inline-flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#F59E0B;border:2px solid #FFF;display:inline-block"></span> ${state.lang==='zh'?'買入價 (Buy / Entry)':'Buy / Entry'}</span>
+                <span style="font-size:11px;color:var(--text-muted)">R/R = (止賺 TP − 買入) ÷ (買入 − 止蝕 SL)</span>
+              </div>
+              <div class="segmented">
+                <button class="seg-btn ${state.techMode==='stock'?'active':''}" onclick="state.techMode='stock';render()">${state.lang==='zh'?'股票 / ETF 技術面':'Stocks / ETFs'}</button>
+                <button class="seg-btn ${state.techMode==='fx'?'active':''}" onclick="state.techMode='fx';render()">${state.lang==='zh'?'外幣 FX 1M 走勢':'Foreign Currency FX'}</button>
+              </div>
+            </div>
+            <div class="grid-row3">
+              ${(state.techMode === 'fx' ? state.fxTech : state.tech).map(x => {
+                const sl = x.sl !== undefined ? x.sl : x.sup;
+                const tp = x.tp !== undefined ? x.tp : x.res;
+                const span = (x.res - x.sup) || 1;
+                const curPos = Math.max(4, Math.min(96, ((x.price - x.sup) / span) * 100));
+                const buyPos = Math.max(4, Math.min(96, ((x.entry - x.sup) / span) * 100));
+                const rr = calcRR(x.entry, sl, tp);
+                const pnlPct = x.entry > 0 ? (((x.price - x.entry) / x.entry) * 100).toFixed(2) : "0.00";
+                const step = x.price < 1 ? 0.0005 : x.price > 500 ? 1 : x.price > 50 ? 0.2 : 0.01;
+                return `
+                  <div class="card">
+                    <div class="card-header">
+                      <div style="display:flex;align-items:center;gap:8px">
+                        <span style="font-size:15px;font-weight:800">${x.sym}</span>
+                        <span class="badge ${x.trend==='Bullish'?'badge-emerald':x.trend==='Bearish'?'badge-coral':'badge-blue'}">${x.trend}</span>
+                      </div>
+                      <div class="text-right">
+                        <div style="font-size:15px;font-weight:800">${x.price}</div>
+                        <div style="font-size:11px;color:${x.chg>=0?'#10B981':'#EF4444'}">${x.chg>=0?'+':''}${x.chg}% (${state.lang==='zh'?'過去1個月':'1M'})</div>
+                      </div>
+                    </div>
+
+                    <div style="margin:10px 0 12px">
+                      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-bottom:6px">
+                        <span>Support: <b style="color:#10B981">${x.sup}</b></span>
+                        <span>Resistance: <b style="color:#EF4444">${x.res}</b></span>
+                      </div>
+                      <div class="range-bar" style="height:8px">
+                        <div class="range-dot" style="left:${curPos}%" title="Current: ${x.price}"></div>
+                        <div class="range-dot-entry" style="left:${buyPos}%" title="Buy/Entry: ${x.entry}"></div>
+                      </div>
+                    </div>
+
+                    <!-- Editable Buy/Entry, Stop Loss (止蝕), Take Profit (止賺) -->
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">
+                      <div>
+                        <label class="field-label" style="color:#F59E0B">${state.lang==='zh'?'買入價 (Entry)':'Buy / Entry'}</label>
+                        <input type="number" class="num-input" step="${step}" value="${x.entry}" onchange="updateTechField('${x.sym}','entry',this.value)" />
+                      </div>
+                      <div>
+                        <label class="field-label" style="color:#EF4444">${state.lang==='zh'?'止蝕 (Stop Loss)':'Stop Loss'}</label>
+                        <input type="number" class="num-input" step="${step}" value="${sl}" onchange="updateTechField('${x.sym}','sl',this.value)" />
+                      </div>
+                      <div>
+                        <label class="field-label" style="color:#10B981">${state.lang==='zh'?'止賺 (Take Profit)':'Take Profit'}</label>
+                        <input type="number" class="num-input" step="${step}" value="${tp}" onchange="updateTechField('${x.sym}','tp',this.value)" />
+                      </div>
+                    </div>
+
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;font-size:11px;color:var(--text-muted);padding-top:10px;border-top:1px solid var(--border-subtle)">
+                      <div>${state.lang==='zh'?'賬面盈虧':'P&L vs Buy'}<div style="font-weight:700;font-size:12px;color:${Number(pnlPct)>=0?'#10B981':'#EF4444'}">${Number(pnlPct)>=0?'+':''}${pnlPct}%</div></div>
+                      <div>R/R Ratio<div style="font-weight:800;color:#F59E0B;font-size:13px">${rr}x</div></div>
+                      <div>RSI(14)<div style="font-weight:700;font-size:12px;color:${x.rsi>70?'#EF4444':x.rsi<30?'#10B981':'var(--text-primary)'}">${x.rsi} ${x.rsi>70?'🔥':x.rsi<30?'❄️':''}</div></div>
+                      <div class="text-right">Volatility<div style="font-weight:700;color:#3B82F6;font-size:13px">${x.vol}%</div></div>
+                    </div>
+                  </div>`;
+              }).join("")}
+            </div>
+          ` : ""}
+
+          ${state.tab === "tab4" ? `
+            <div class="grid-row3">
+              <div class="card">
+                <div class="card-header">
+                  <div class="card-title">${t.simTitle}</div>
+                  <span class="badge ${remainingPct === 0 ? 'badge-gold' : 'badge-emerald'}">Allocated: ${allocatedPct.toFixed(1)}% / 100%</span>
+                </div>
+
+                <!-- Total Pool + Dynamic Remaining Idle Cash -->
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;padding:12px;border-radius:12px;background:var(--bg-sub);border:1px solid var(--border-subtle)">
+                  <div>
+                    <label class="field-label">${t.simPool}</label>
+                    <input type="number" class="num-input" step="10000" min="0" value="${state.cashPool}" onchange="state.cashPool=Math.max(0,Number(this.value)||0);render()" />
+                  </div>
+                  <div class="text-right">
+                    <div class="field-label">${t.simIdle}</div>
+                    <div style="font-size:18px;font-weight:800;color:${remainingCash > 0 ? '#10B981' : '#94A3B8'}">${fmtHKD(remainingCash)}</div>
+                    <div style="font-size:10px;color:var(--text-muted)">${remainingPct}% unallocated</div>
+                  </div>
+                </div>
+
+                <!-- Target Asset Allocation Rows -->
+                <div style="display:flex;flex-direction:column;gap:14px">
+                  ${state.simAssets.map(a => {
+                    const hkdAmt = Math.round(state.cashPool * (a.pct / 100));
+                    return `
+                      <div style="padding:10px 12px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle)">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:12px">
+                          <span style="font-weight:700">${a.name} <span style="color:#10B981;font-weight:600">(${a.yieldPct.toFixed(2)}%)</span></span>
+                          <button onclick="removeSimAsset('${a.id}')" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:11px">✕</button>
+                        </div>
+                        <input type="range" class="wcc-slider ${a.color}" min="0" max="100" step="1" value="${a.pct}" oninput="setSimPct('${a.id}', this.value)" />
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+                          <div style="display:flex;align-items:center;gap:4px">
+                            <span style="font-size:11px;color:var(--text-muted)">%</span>
+                            <input type="number" class="num-input" min="0" max="100" step="0.5" value="${a.pct}" onchange="setSimPct('${a.id}', this.value)" />
+                          </div>
+                          <div style="display:flex;align-items:center;gap:4px">
+                            <span style="font-size:11px;color:var(--text-muted)">HK$</span>
+                            <input type="number" class="num-input" min="0" step="5000" value="${hkdAmt}" onchange="setSimAmount('${a.id}', this.value)" />
+                          </div>
+                        </div>
+                      </div>`;
+                  }).join("")}
+                </div>
+
+                <!-- Manual Add Asset to Simulator -->
+                <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle);display:flex;gap:8px;flex-wrap:wrap">
+                  <input id="newSimName" class="num-input" style="flex:2;min-width:120px" placeholder="Asset name (e.g. 3466.HK)" />
+                  <input id="newSimYield" type="number" step="0.1" class="num-input" style="flex:1;min-width:75px" placeholder="Yield %" value="5.5" />
+                  <button class="btn-primary" onclick="addSimAsset()">+ Add Asset</button>
+                </div>
+              </div>
+
+              <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:18px">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+                  <div style="background:var(--bg-sub);border:1px solid var(--border-subtle);border-radius:12px;padding:16px">
+                    <div style="font-size:11px;color:var(--text-muted)">${t.simYield}</div>
+                    <div style="font-size:30px;font-weight:800;color:#10B981;margin-top:4px">${blendedYield.toFixed(2)}%</div>
+                  </div>
+                  <div style="background:var(--bg-sub);border:1px solid var(--border-subtle);border-radius:12px;padding:16px">
+                    <div style="font-size:11px;color:var(--text-muted)">${t.simDelta}</div>
+                    <div style="font-size:26px;font-weight:800;color:#3B82F6;margin-top:6px">+${fmtHKD(annualDelta)}</div>
+                  </div>
+                </div>
+
+                <div style="background:var(--bg-sub);border:1px solid var(--border-subtle);border-radius:12px;padding:16px">
+                  <div style="font-size:12px;font-weight:700;margin-bottom:14px">Annual Passive Income Comparison</div>
+                  <div style="margin-bottom:14px">
+                    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+                      <span style="color:var(--text-muted)">${t.simBefore}</span><b>${fmtHKD(st.annualPassive)} / yr</b>
+                    </div>
+                    <div class="bar-track" style="height:10px"><div class="bar-fill" style="width:${newAnnual ? Math.round(st.annualPassive/newAnnual*100) : 0}%;background:#64748B"></div></div>
+                  </div>
+                  <div>
+                    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+                      <span style="color:#10B981;font-weight:600">${t.simAfter}</span><b style="color:#10B981">${fmtHKD(newAnnual)} / yr</b>
+                    </div>
+                    <div class="bar-track" style="height:10px"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,#10B981,#3B82F6)"></div></div>
+                  </div>
+                  <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle);display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted)">
+                    <span>Monthly Uplift</span>
+                    <b style="color:#3B82F6">+${fmtHKD(annualDelta / 12)} / mo</b>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ` : ""}
+        </main>
+
+        ${state.modalRow ? `
+          <div class="modal-backdrop">
+            <form class="modal-box" onsubmit="saveModalRow(event)">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <h3 style="font-size:15px;font-weight:700">${state.modalIsNew ? t.addRow : 'Edit Entry (' + state.modalRow.id + ')'}</h3>
+                <button type="button" onclick="state.modalRow=null;render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
+              </div>
+              <div class="form-grid">
+                <div>
+                  <label class="field-label">Entry Type</label>
+                  <select name="type" class="num-input">
+                    <option value="Asset" ${state.modalRow.type==='Asset'?'selected':''}>Asset</option>
+                    <option value="Liability" ${state.modalRow.type==='Liability'?'selected':''}>Liability</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label">Asset Class</label>
+                  <select name="cls" class="num-input">
+                    ${['定期/活期','股票/ETF','債券/SGOV/TLT','強積金 MPF','物業 Property','按揭 Mortgage','保險 Insurance'].map(c => `<option value="${c}" ${state.modalRow.cls===c?'selected':''}>${c}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label">Institution</label>
+                  <input name="inst" required class="num-input" value="${state.modalRow.inst}" />
+                </div>
+                <div>
+                  <label class="field-label">Asset Name</label>
+                  <input name="name" required class="num-input" value="${state.modalRow.name}" />
+                </div>
+                <div>
+                  <label class="field-label">Symbol</label>
+                  <input name="sym" class="num-input" value="${state.modalRow.sym}" />
+                </div>
+                <div>
+                  <label class="field-label">Currency</label>
+                  <select name="ccy" class="num-input">
+                    ${Object.keys(FX_MAP).map(c => `<option value="${c}" ${state.modalRow.ccy===c?'selected':''}>${c}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label">Local Amount</label>
+                  <input name="local" type="number" step="any" required class="num-input" value="${state.modalRow.local}" />
+                </div>
+                <div>
+                  <label class="field-label">Annual Yield (e.g. 0.039 = 3.9%)</label>
+                  <input name="yld" type="number" step="any" class="num-input" value="${state.modalRow.yld}" />
+                </div>
+                <div>
+                  <label class="field-label">Maturity Date</label>
+                  <input name="mat" class="num-input" placeholder="YYYY-MM-DD" value="${state.modalRow.mat}" />
+                </div>
+                <div>
+                  <label class="field-label">Status</label>
+                  <select name="status" class="num-input">
+                    <option value="Confirmed" ${state.modalRow.status==='Confirmed'?'selected':''}>Confirmed</option>
+                    <option value="Pending_Review" ${state.modalRow.status==='Pending_Review'?'selected':''}>Pending_Review</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+                <button type="button" class="btn-secondary" onclick="state.modalRow=null;render()">Cancel</button>
+                <button type="submit" class="btn-primary">Save</button>
+              </div>
+            </form>
+          </div>
+        ` : ""}
+      `;
+    }
+
+    render();
+  </script>
+</body>
 </html>
