@@ -1828,37 +1828,6 @@
                 </div>
               </div>
               ${renderStackedBarSVG(st.rows, t)}
-              ${(() => {
-                const cfMonths = _lastMonthlyData || [];
-                const shortageMonths = cfMonths.filter(x => x.net < 0);
-                const totalShortage = shortageMonths.reduce((s, x) => s + Math.abs(x.net), 0);
-                const totalSurplus = cfMonths.filter(x => x.net > 0).reduce((s, x) => s + x.net, 0);
-                return `
-                  <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-subtle)">
-                    ${shortageMonths.length > 0 ? `
-                      <div style="padding:10px 12px;border-radius:8px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.4);font-size:12px;color:#EF4444;margin-bottom:10px;font-weight:600">
-                        ⚠️ ${state.lang === 'zh'
-                          ? `資金缺口預警：${shortageMonths.map(x => x.m).join('、')} 預計出現赤字，建議預留至少 ${fmtHKD(totalShortage)} 應急緩衝（盈餘月份合計 +${fmtHKD(totalSurplus)}）。`
-                          : `Fund Shortage Alert: ${shortageMonths.map(x => x.m).join(', ')} projected negative. Reserve at least ${fmtHKD(totalShortage)} buffer (Surplus months total: +${fmtHKD(totalSurplus)}).`}
-                      </div>
-                    ` : `
-                      <div style="padding:10px 12px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.4);font-size:12px;color:#10B981;margin-bottom:10px;font-weight:600">
-                        ✓ ${state.lang === 'zh'
-                          ? `現金流健康！未來 12 個月無資金缺口，預計淨盈餘合計 ${fmtHKD(totalSurplus)}，可規劃儲蓄或再投資。`
-                          : `Healthy Cash Flow! No monthly shortage over the next 12 months. Total projected surplus: ${fmtHKD(totalSurplus)} to save or invest.`}
-                      </div>
-                    `}
-                    <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px">
-                      ${cfMonths.map(x => `
-                        <div style="padding:6px;border-radius:6px;text-align:center;background:var(--bg-sub);border:1px solid ${x.net < 0 ? 'rgba(239,68,68,0.45)' : 'rgba(16,185,129,0.35)'}">
-                          <div style="font-size:10px;color:var(--text-muted)">${x.m}</div>
-                          <div style="font-size:11px;font-weight:700;color:${x.net < 0 ? '#EF4444' : '#10B981'}">${x.net >= 0 ? '+' : ''}${fmtM(x.net)}</div>
-                        </div>
-                      `).join("")}
-                    </div>
-                  </div>
-                `;
-              })()}
             </section>
 
             <!-- 4. Idle / Zero-Passive-Income Assets to Revisit -->
