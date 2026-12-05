@@ -2,8 +2,15 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>財富指揮中心｜Wealth Command Centre</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <meta name="theme-color" content="#0B0F19" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="財富指揮中心" />
   <style>
     :root {
       --bg-base: #0B0F19;
@@ -245,7 +252,7 @@
       zh: {
         title: "財富指揮中心", sub: "Wealth Command Centre",
         viewTotal: "總資產淨值", viewExcl: "撇除物業與按揭",
-        tab1: "指揮中心總覽", tab2: "數據清洗與帳本", tab3: "1 個月技術分析", tab4: "What-If 現金模擬",
+        tab1: "指揮中心總覽", tab2: "數據清洗與帳本", tab3: "1 個月技術分析", tab4: "What-If 現金模擬", tab5: "設定與備份",
         kpiNetWorth: "總資產淨值 (HKD)", kpiLiquid: "流動資金與生息資產", kpiPassive: "預計年度被動收入", kpiFire: "財務自由 (FIRE) 進度",
         allocTitle: "資產與貨幣分佈", allocClass: "資產類別", allocCcy: "貨幣分佈",
         calTitle: "未來 12 個月被動收入預測 (HKD)", confirmed: "已確認派息", projected: "預計派息",
@@ -261,7 +268,7 @@
       en: {
         title: "Wealth Command Centre", sub: "Private Banking Edition",
         viewTotal: "Total Net Worth", viewExcl: "Dashboard_Excl_Property",
-        tab1: "Overview", tab2: "Data & Ledger", tab3: "1M Technicals", tab4: "Cash Simulator",
+        tab1: "Overview", tab2: "Data & Ledger", tab3: "1M Technicals", tab4: "Cash Simulator", tab5: "Settings & Backup",
         kpiNetWorth: "Total Net Worth (HKD)", kpiLiquid: "Liquid & Yielding Assets", kpiPassive: "Est. Annual Passive Income", kpiFire: "FIRE Progress",
         allocTitle: "Portfolio Allocation", allocClass: "Asset Class", allocCcy: "Currency",
         calTitle: "Next 12-Month Passive Income (HKD)", confirmed: "Confirmed", projected: "Projected",
@@ -321,6 +328,11 @@
       authed: false,
       username: "",
       vaultHash: "",
+      cryptoKey: null,
+      vaultSalt: null,
+      lastBackupAt: null,
+      backupReminderDismissed: false,
+      isDemo: false,
       theme: "dark", // "dark" | "light"
       lang: "zh",
       view: "Total",
@@ -862,22 +874,80 @@
       }
     }
 
-    function saveVaultData() {
-      if (!state.authed || !state.vaultHash) return;
-      try {
-        localStorage.setItem("wcc_vault_" + state.vaultHash, JSON.stringify({
-          ledger: state.ledger,
-          cashPool: state.cashPool,
-          simAssets: state.simAssets
-        }));
-      } catch (e) { /* ignore storage quota errors */ }
+    // ---------- Web Crypto API (PBKDF2 + AES-GCM 256-bit) ----------
+    function bufToB64(buf) {
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
     }
 
-    function handleSignOut() {
-      saveVaultData();
+    function b64ToBuf(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    async function deriveAesKey(pin, saltBytes) {
+      const baseKey = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(pin),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
+      );
+      return crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt: saltBytes, iterations: 100000, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    }
+
+    let _saveChain = Promise.resolve();
+    function saveVaultData() {
+      if (!state.authed || !state.vaultHash || !state.cryptoKey || !state.vaultSalt) return Promise.resolve();
+      const key = state.cryptoKey;
+      const salt = state.vaultSalt;
+      const hash = state.vaultHash;
+      const payload = JSON.stringify({
+        ledger: state.ledger,
+        cashPool: state.cashPool,
+        simAssets: state.simAssets,
+        lastBackupAt: state.lastBackupAt,
+        isDemo: state.isDemo
+      });
+      _saveChain = _saveChain.then(async () => {
+        try {
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const ct = await crypto.subtle.encrypt(
+            { name: "AES-GCM", iv },
+            key,
+            new TextEncoder().encode(payload)
+          );
+          localStorage.setItem("wcc_vault_" + hash, JSON.stringify({
+            v: 2,
+            enc: "AES-GCM",
+            salt: bufToB64(salt),
+            iv: bufToB64(iv),
+            ct: bufToB64(ct)
+          }));
+        } catch (e) { /* ignore storage quota errors */ }
+      });
+      return _saveChain;
+    }
+
+    function clearMemoryState() {
       state.authed = false;
       state.username = "";
       state.vaultHash = "";
+      state.cryptoKey = null;
+      state.vaultSalt = null;
+      state.lastBackupAt = null;
+      state.backupReminderDismissed = false;
+      state.isDemo = false;
       state.ledger = [];
       state.cashPool = 0;
       state.simAssets = JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
@@ -886,6 +956,128 @@
       state.modalRow = null;
       state.showChangePinModal = false;
       state.notice = "";
+    }
+
+    async function handleSignOut() {
+      await saveVaultData();
+      clearMemoryState();
+      render();
+    }
+
+    window.addEventListener("beforeunload", () => {
+      state.cryptoKey = null;
+      state.vaultSalt = null;
+      state.ledger = [];
+      state.authed = false;
+    });
+
+    // ---------- Backup, Restore & Reset ----------
+    function exportJsonBackup() {
+      const now = Date.now();
+      state.lastBackupAt = now;
+      state.backupReminderDismissed = true;
+      saveVaultData();
+      const backup = {
+        app: "Wealth Command Centre",
+        version: "1.2",
+        exportedAt: new Date(now).toISOString(),
+        username: state.username,
+        ledger: state.ledger,
+        cashPool: state.cashPool,
+        simAssets: state.simAssets,
+        isDemo: state.isDemo
+      };
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `wcc_backup_${state.username || "vault"}_${new Date(now).toISOString().slice(0, 10)}.json`;
+      a.click();
+      state.notice = state.lang === "zh"
+        ? `✓ 已匯出本機備份檔（共 ${state.ledger.length} 筆紀錄）。`
+        : `✓ Exported JSON backup (${state.ledger.length} records).`;
+      render();
+    }
+
+    function importJsonBackup(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!parsed || !Array.isArray(parsed.ledger)) {
+            throw new Error(state.lang === "zh" ? "備份檔格式無效（缺少 ledger 陣列）" : "Invalid backup format (missing ledger array)");
+          }
+          state.ledger = parsed.ledger;
+          state.cashPool = typeof parsed.cashPool === "number" ? parsed.cashPool : 0;
+          state.simAssets = Array.isArray(parsed.simAssets) ? parsed.simAssets : JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+          state.isDemo = false;
+          state.dupIds = [];
+          state.dupScanned = false;
+          await saveVaultData();
+          state.notice = state.lang === "zh"
+            ? `✓ 已成功還原備份（共 ${state.ledger.length} 筆紀錄，已自動加密儲存）。`
+            : `✓ Restored backup (${state.ledger.length} records, encrypted & saved).`;
+        } catch (err) {
+          state.notice = (state.lang === "zh" ? "✗ 匯入備份失敗：" : "✗ Backup import failed: ") + err.message;
+        }
+        event.target.value = "";
+        render();
+      };
+      reader.readAsText(file);
+    }
+
+    function resetAppData() {
+      const msg1 = state.lang === "zh"
+        ? "確定要清除此帳號的所有本機資料嗎？此操作無法復原（建議先匯出 JSON 備份）。"
+        : "Are you sure you want to delete ALL local data for this account? This cannot be undone (export a JSON backup first).";
+      if (!confirm(msg1)) return;
+      const msg2 = state.lang === "zh"
+        ? "二次確認：這將永久刪除您的加密帳本與登入設定並立即登出，確定繼續？"
+        : "Final confirmation: This will permanently erase your encrypted vault and account login, then sign you out. Continue?";
+      if (!confirm(msg2)) return;
+
+      const vid = state.username;
+      const hash = state.vaultHash;
+      try {
+        if (hash) localStorage.removeItem("wcc_vault_" + hash);
+        const users = getRegisteredUsers();
+        if (vid && users[vid]) {
+          delete users[vid];
+          saveRegisteredUsers(users);
+        }
+      } catch (e) {}
+      clearMemoryState();
+      render();
+    }
+
+    // ---------- Demo Mode ----------
+    function loadDemoData() {
+      state.ledger = JSON.parse(JSON.stringify(SEED_LEDGER));
+      state.cashPool = 500000;
+      state.simAssets = JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+      state.isDemo = true;
+      state.dupIds = [];
+      state.dupScanned = false;
+      state.tab = "tab1";
+      state.notice = state.lang === "zh"
+        ? "✨ 已載入香港投資者示範組合！您可自由體驗所有圖表、12 個月股息日曆與 What-If 模擬器。"
+        : "✨ Loaded HK investor demo portfolio! Explore all charts, 12-month dividend calendar & What-If simulator.";
+      saveVaultData();
+      render();
+    }
+
+    function clearDemoData() {
+      state.ledger = [];
+      state.cashPool = 0;
+      state.simAssets = JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+      state.isDemo = false;
+      state.dupIds = [];
+      state.dupScanned = false;
+      state.notice = state.lang === "zh"
+        ? "✓ 已清空示範數據，您現在可以開始建立自己的私人帳本。"
+        : "✓ Demo data cleared. You can now start building your own private ledger.";
+      saveVaultData();
       render();
     }
 
@@ -919,19 +1111,23 @@
       const newBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(vid + ":" + newPin));
       const newHash = Array.from(new Uint8Array(newBuf)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 8);
 
-      // Migrate vault data to new hash key
+      // Re-encrypt vault data with new PIN + fresh salt
+      const newSalt = crypto.getRandomValues(new Uint8Array(16));
+      const newKey = await deriveAesKey(newPin, newSalt);
       users[vid].pinHash = newHash;
       saveRegisteredUsers(users);
       state.vaultHash = newHash;
-      saveVaultData();
+      state.vaultSalt = newSalt;
+      state.cryptoKey = newKey;
+      await saveVaultData();
       if (newHash !== oldHash) {
         try { localStorage.removeItem("wcc_vault_" + oldHash); } catch (err) {}
       }
 
       state.showChangePinModal = false;
       state.notice = state.lang === "zh"
-        ? "✓ 登入密碼已成功更新。"
-        : "✓ Login PIN updated successfully.";
+        ? "✓ 登入密碼與 AES-GCM 加密金鑰已成功更新。"
+        : "✓ Login PIN & AES-GCM encryption key updated successfully.";
       render();
     }
 
@@ -965,27 +1161,70 @@
       state.username = vid;
       state.vaultHash = vaultHash;
       let loaded = null;
+      let salt = null;
+      let key = null;
+      let needsMigration = false;
+
       try {
         const saved = localStorage.getItem("wcc_vault_" + vaultHash);
-        if (saved) loaded = JSON.parse(saved);
-      } catch (err) { loaded = null; }
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && parsed.enc === "AES-GCM" && parsed.salt && parsed.iv && parsed.ct) {
+            // v2 encrypted vault
+            salt = b64ToBuf(parsed.salt);
+            key = await deriveAesKey(pin, salt);
+            const ptBuf = await crypto.subtle.decrypt(
+              { name: "AES-GCM", iv: b64ToBuf(parsed.iv) },
+              key,
+              b64ToBuf(parsed.ct)
+            );
+            loaded = JSON.parse(new TextDecoder().decode(ptBuf));
+          } else if (parsed && Array.isArray(parsed.ledger)) {
+            // Legacy unencrypted vault -> seamless migration to AES-GCM
+            loaded = parsed;
+            needsMigration = true;
+          }
+        }
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = state.lang === "zh"
+            ? "✗ 解密失敗，請確認 PIN 碼是否正確。"
+            : "✗ Decryption failed. Please check your PIN.";
+        }
+        return;
+      }
+
+      if (!salt || !key) {
+        salt = crypto.getRandomValues(new Uint8Array(16));
+        key = await deriveAesKey(pin, salt);
+      }
+      state.vaultSalt = salt;
+      state.cryptoKey = key;
+
       if (loaded && Array.isArray(loaded.ledger)) {
         state.ledger = loaded.ledger;
         state.cashPool = typeof loaded.cashPool === "number" ? loaded.cashPool : 0;
         state.simAssets = Array.isArray(loaded.simAssets) ? loaded.simAssets : JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+        state.lastBackupAt = loaded.lastBackupAt || null;
+        state.isDemo = !!loaded.isDemo;
       } else {
         // New user: start with completely empty vault (all numbers = 0)
         state.ledger = [];
         state.cashPool = 0;
         state.simAssets = JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+        state.lastBackupAt = null;
+        state.isDemo = false;
       }
       state.dupIds = [];
       state.dupScanned = false;
       state.modalRow = null;
       state.showChangePinModal = false;
-      state.notice = "";
+      state.backupReminderDismissed = false;
+      state.notice = needsMigration
+        ? (state.lang === "zh" ? "🔒 已自動將舊版資料升級為 AES-GCM 256-bit 加密儲存。" : "🔒 Legacy data automatically upgraded to AES-GCM 256-bit encryption.")
+        : "";
       state.authed = true;
-      saveVaultData();
+      await saveVaultData();
       render();
     }
 
@@ -1068,15 +1307,57 @@
 
         <main class="container" style="padding-bottom:36px">
           <nav class="tabs-bar">
-            ${[["tab1", t.tab1], ["tab2", t.tab2], ["tab3", t.tab3], ["tab4", t.tab4]].map(([id, lbl]) => `
+            ${[["tab1", t.tab1], ["tab2", t.tab2], ["tab3", t.tab3], ["tab4", t.tab4], ["tab5", t.tab5]].map(([id, lbl]) => `
               <button class="tab-btn ${state.tab === id ? 'active' : ''}" onclick="state.tab='${id}';state.notice='';render()">${lbl}</button>
             `).join("")}
           </nav>
 
+          ${state.isDemo ? `
+            <div class="card" style="margin-bottom:14px;padding:12px 16px;border-color:rgba(245,158,11,0.55);background:rgba(245,158,11,0.08);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+              <div style="font-size:12px;font-weight:600;color:#F59E0B">
+                ✨ ${state.lang === 'zh' ? '目前處於【新手示範模式】— 顯示虛構的香港投資者示範組合。' : 'Demo Mode Active — Displaying a sample HK investor portfolio.'}
+              </div>
+              <button class="btn-secondary" style="font-size:12px;padding:6px 12px;border-color:rgba(245,158,11,0.6);color:#F59E0B" onclick="clearDemoData()">
+                🧹 ${state.lang === 'zh' ? '清空示範數據並開始我的帳本' : 'Clear Demo Data & Start Fresh'}
+              </button>
+            </div>
+          ` : ""}
+
+          ${(!state.isDemo && state.ledger.length > 0 && !state.backupReminderDismissed && (!state.lastBackupAt || (Date.now() - state.lastBackupAt > 14 * 86400000))) ? `
+            <div class="card" style="margin-bottom:14px;padding:10px 16px;border-color:rgba(59,130,246,0.5);background:rgba(59,130,246,0.08);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+              <div style="font-size:12px;color:#93C5FD;font-weight:500">
+                💾 ${state.lang === 'zh'
+                  ? (state.lastBackupAt ? '距離您上次匯出備份已超過 14 天，建議定期匯出 JSON 備份以防瀏覽器清理快取導致資料遺失。' : '您尚未匯出過本機備份，建議定期匯出 JSON 備份檔以防瀏覽器清理快取導致資料遺失。')
+                  : (state.lastBackupAt ? 'It has been over 14 days since your last backup. Export a JSON backup to protect against browser cache clearing.' : 'You have not exported a backup yet. Export a JSON backup to protect against browser cache clearing.')}
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <button class="btn-primary" style="font-size:11px;padding:5px 10px" onclick="exportJsonBackup()">${state.lang === 'zh' ? '立即匯出備份' : 'Export Backup'}</button>
+                <button onclick="state.backupReminderDismissed=true;render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:14px">✕</button>
+              </div>
+            </div>
+          ` : ""}
+
           ${state.notice ? `
             <div class="card" style="margin-bottom:14px;padding:10px 16px;border-color:rgba(16,185,129,0.5);color:#10B981;font-size:12px;font-weight:600;display:flex;justify-content:space-between;align-items:center">
-              <span>✓ ${state.notice}</span>
+              <span>${state.notice}</span>
               <button onclick="state.notice='';render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer">✕</button>
+            </div>
+          ` : ""}
+
+          ${(state.tab === "tab1" && state.ledger.length === 0) ? `
+            <div class="card" style="margin-bottom:16px;padding:18px 20px;border-color:rgba(59,130,246,0.45);display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+              <div>
+                <div style="font-size:15px;font-weight:700;margin-bottom:4px">
+                  👋 ${state.lang === 'zh' ? `歡迎來到您的專屬加密空間（${state.username}）` : `Welcome to your encrypted vault (${state.username})`}
+                </div>
+                <div style="font-size:12px;color:var(--text-muted)">
+                  ${state.lang === 'zh' ? '您的帳本目前為空白（所有數值為 0）。您可以立即載入示範數據體驗完整功能，或前往「數據清洗與帳本」新增資產。' : 'Your ledger is currently empty (all 0). Load demo data to explore all charts & simulators, or add your own assets in Data & Ledger.'}
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn-primary" onclick="loadDemoData()">✨ ${state.lang === 'zh' ? '載入示範數據 (Load Demo Data)' : 'Load Demo Data'}</button>
+                <button class="btn-secondary" onclick="state.tab='tab2';render()">+ ${state.lang === 'zh' ? '開始建立我的帳本' : 'Add My Assets'}</button>
+              </div>
             </div>
           ` : ""}
 
@@ -1508,6 +1789,52 @@
               </div>
             </div>
           ` : ""}
+          ${state.tab === "tab5" ? `
+            <section class="grid-2" style="gap:16px">
+              <div class="card">
+                <div class="card-title"><span>💾 ${state.lang === 'zh' ? '本機備份與還原 (Backup & Restore)' : 'Local Backup & Restore'}</span><span class="badge badge-blue">JSON</span></div>
+                <p style="font-size:12px;color:var(--text-muted);margin-bottom:14px;line-height:1.6">
+                  ${state.lang === 'zh'
+                    ? '所有資料均加密儲存在您的瀏覽器本機。建議定期匯出 JSON 備份檔，以便更換裝置或瀏覽器清理快取時一鍵還原。'
+                    : 'All data is stored encrypted in your browser. Export a JSON backup regularly to restore on another device or after clearing browser cache.'}
+                </p>
+                <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px;padding:10px 12px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle)">
+                  ${state.lang === 'zh' ? '上次備份時間' : 'Last Backup'}:
+                  <strong style="color:var(--text-main);margin-left:6px">
+                    ${state.lastBackupAt ? new Date(state.lastBackupAt).toLocaleString() : (state.lang === 'zh' ? '尚未備份' : 'Never')}
+                  </strong>
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap">
+                  <button class="btn-primary" onclick="exportJsonBackup()">⬇️ ${state.lang === 'zh' ? '匯出本機備份 (Export JSON)' : 'Export JSON Backup'}</button>
+                  <label class="btn-secondary" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+                    ⬆️ ${state.lang === 'zh' ? '匯入備份還原 (Import JSON)' : 'Import JSON Backup'}
+                    <input type="file" accept=".json,application/json" style="display:none" onchange="importJsonBackup(event)" />
+                  </label>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title"><span>🔐 ${state.lang === 'zh' ? '安全加密與新手示範模式' : 'Security & Demo Mode'}</span><span class="badge badge-emerald">AES-GCM 256</span></div>
+                <div style="font-size:12px;color:var(--text-muted);margin-bottom:12px;line-height:1.6">
+                  ${state.lang === 'zh'
+                    ? `目前用戶：<strong style="color:var(--text-main)">${state.username}</strong><br/>加密狀態：<span style="color:#10B981;font-weight:600">已啟用 PBKDF2 + AES-GCM 256-bit 加密</span>（LocalStorage 僅儲存密文，登出或關閉分頁自動清除記憶體金鑰）。`
+                    : `Current User: <strong style="color:var(--text-main)">${state.username}</strong><br/>Encryption: <span style="color:#10B981;font-weight:600">PBKDF2 + AES-GCM 256-bit Active</span> (ciphertext only in LocalStorage; key wiped on sign-out/close).`}
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
+                  <button class="btn-secondary" onclick="state.showChangePinModal=true;render()">🔑 ${state.lang === 'zh' ? '更改登入密碼 (Change PIN)' : 'Change Login PIN'}</button>
+                  ${state.isDemo
+                    ? `<button class="btn-secondary" style="border-color:rgba(245,158,11,0.6);color:#F59E0B" onclick="clearDemoData()">🧹 ${state.lang === 'zh' ? '清空示範數據' : 'Clear Demo Data'}</button>`
+                    : `<button class="btn-secondary" onclick="loadDemoData()">✨ ${state.lang === 'zh' ? '載入示範數據 (Load Demo Data)' : 'Load Demo Data'}</button>`}
+                </div>
+                <div style="border-top:1px solid var(--border-subtle);padding-top:14px">
+                  <div style="font-size:11px;color:#EF4444;font-weight:700;margin-bottom:8px">⚠️ ${state.lang === 'zh' ? '危險操作區域 (Danger Zone)' : 'Danger Zone'}</div>
+                  <button class="icon-btn danger" style="padding:8px 14px;font-weight:600" onclick="resetAppData()">
+                    🗑️ ${state.lang === 'zh' ? '清除本機所有資料 (Reset App Data)' : 'Reset App Data'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          ` : ""}
         </main>
 
         ${state.modalRow ? `
@@ -1604,6 +1931,12 @@
     }
 
     render();
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
