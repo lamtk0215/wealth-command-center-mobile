@@ -241,6 +241,51 @@
       color: #F8FAFC; padding: 8px 12px; border-radius: 10px; font-size: 12px; display: none;
     }
     .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    /* ---------- Dual-Track Responsive Layout (Desktop >= 768px untouched, Mobile < 768px Fintech UI) ---------- */
+    .mobile-shell { display: none; }
+    .desktop-shell { display: block; }
+    @media (max-width: 767px) {
+      .desktop-shell { display: none !important; }
+      .mobile-shell { display: block; min-height: 100vh; padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
+      .m-topbar {
+        position: sticky; top: 0; z-index: 40;
+        background: var(--bg-topbar); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+        border-bottom: 1px solid var(--border-subtle);
+        padding: calc(10px + env(safe-area-inset-top)) 14px 10px 14px;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      }
+      .m-content { padding: 14px 14px 20px 14px; display: flex; flex-direction: column; gap: 14px; }
+      .m-hero {
+        border-radius: 20px; padding: 20px 18px;
+        background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+        color: #F8FAFC; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+      }
+      .m-card {
+        border-radius: 18px; padding: 16px;
+        background: var(--bg-card); border: 1px solid var(--border-subtle);
+      }
+      .m-bottom-nav {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+        background: var(--bg-topbar); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+        border-top: 1px solid var(--border-subtle);
+        padding: 6px 8px calc(6px + env(safe-area-inset-bottom)) 8px;
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+      }
+      .m-nav-btn {
+        background: none; border: none; color: var(--text-muted);
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+        padding: 6px 4px; border-radius: 12px; font-size: 10px; font-weight: 600; cursor: pointer;
+      }
+      .m-nav-btn.active { color: #3B82F6; background: rgba(59, 130, 246, 0.12); }
+      .m-nav-icon { font-size: 18px; line-height: 1; }
+      .m-slider { width: 100%; height: 28px; accent-color: #3B82F6; cursor: pointer; }
+      .m-dps-pill {
+        display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
+        font-size: 11px; font-weight: 700; margin-top: 10px;
+      }
+      .m-dps-alert { background: rgba(239, 68, 68, 0.2); color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.5); }
+      .m-dps-ok { background: rgba(16, 185, 129, 0.2); color: #6EE7B7; border: 1px solid rgba(16, 185, 129, 0.45); }
+    }
   </style>
 </head>
 <body>
@@ -374,6 +419,8 @@
       lang: "zh",
       view: "Total",
       tab: "tab1",
+      mobileTab: "overview", // "overview" | "sim" | "tech" | "data"
+      expandedTechSym: "",
       allocMode: "class",
       techMode: "stock", // "stock" | "fx"
       ledger: [],
@@ -1589,6 +1636,258 @@
       render();
     }
 
+    function enterPublicDemoMode() {
+      state.authed = true;
+      state.username = "demo";
+      state.vaultHash = "DEMO";
+      state.cryptoKey = null;
+      state.vaultSalt = null;
+      state.ledger = JSON.parse(JSON.stringify(SEED_LEDGER));
+      state.cashPool = 500000;
+      state.simAssets = JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+      state.isDemo = true;
+      state.lastSnapshot = { netWorth: getStats().netWorth * 0.976, updatedAt: Date.now() - 3 * 86400000 };
+      state.notice = "";
+      render();
+    }
+
+    function renderMobileShell(st, t, allocList, allocatedPct, remainingPct, allocatedAmt, remainingCash, annualDelta, blendedYield, newAnnual) {
+      const zh = state.lang === "zh";
+      const overDpsBanks = st.dpsList.filter(b => b.over);
+      const swReady = ("serviceWorker" in navigator) && !!navigator.serviceWorker.controller;
+      const techList = state.techMode === "fx" ? state.fxTech : state.tech;
+
+      return `
+        <header class="m-topbar">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0">
+            <div class="brand-logo" style="width:30px;height:30px;font-size:14px">W</div>
+            <div style="min-width:0">
+              <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.title}</div>
+              <div style="font-size:10px;color:var(--text-muted)">${state.isDemo ? (zh ? 'Demo 示範模式' : 'Demo Mode') : ('VAULT:' + state.vaultHash)}</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <select class="icon-btn" style="padding:4px 6px;font-size:11px;font-weight:700" onchange="state.reportCcy=this.value;render()">
+              ${REPORT_CCYS.map(c => `<option value="${c}" ${state.reportCcy === c ? 'selected' : ''}>${c}</option>`).join("")}
+            </select>
+            <button class="icon-btn" style="padding:5px 7px;font-size:12px" onclick="toggleTheme()">${state.theme === 'dark' ? '☀️' : '🌙'}</button>
+            <button class="icon-btn" style="padding:5px 7px;font-size:11px" onclick="state.lang=state.lang==='zh'?'en':'zh';render()">${zh ? 'EN' : '繁'}</button>
+          </div>
+        </header>
+
+        <div class="m-content">
+          ${state.isDemo ? `
+            <div style="padding:10px 12px;border-radius:14px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.45);display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <span style="font-size:11px;font-weight:700;color:#D97706">✨ ${zh ? '目前為 Demo 示範模式' : 'Demo Mode Active'}</span>
+              <button class="btn-primary" style="padding:5px 10px;font-size:11px" onclick="handleSignOut()">${zh ? '切換至我的本地帳本' : 'My Local Ledger'}</button>
+            </div>
+          ` : ""}
+
+          ${state.notice ? `
+            <div style="padding:10px 12px;border-radius:12px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.45);color:#10B981;font-size:12px;font-weight:600;display:flex;justify-content:space-between;align-items:center">
+              <span>${state.notice}</span>
+              <button onclick="state.notice='';render()" style="background:none;border:none;color:var(--text-muted);font-size:14px">✕</button>
+            </div>
+          ` : ""}
+
+          ${state.mobileTab === "overview" ? `
+            <!-- Mobile Hero Card -->
+            <div class="m-hero">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#94A3B8;margin-bottom:4px">
+                <span>${t.kpiNetWorth} (${state.reportCcy})</span>
+                <span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:${st.netWorthDelta >= 0 ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)'};color:${st.netWorthDelta >= 0 ? '#6EE7B7' : '#FCA5A5'}">
+                  ${st.netWorthDelta >= 0 ? '+' : ''}${st.netWorthDeltaPct.toFixed(1)}%
+                </span>
+              </div>
+              <div style="font-size:32px;font-weight:800;letter-spacing:-0.02em;margin-bottom:6px">${fmtM(st.netWorth)}</div>
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:#CBD5E1;margin-bottom:6px">
+                <span>${zh ? '總資產' : 'Assets'} ${fmtM(st.assets)}</span>
+                <span style="color:#FCA5A5">${zh ? '− 負債' : '− Liab'} ${fmtM(st.liab)}</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:#94A3B8">
+                <span>${zh ? '預估年化被動收入' : 'Est. Passive'}: <strong style="color:#6EE7B7">${fmtHKD(st.annualPassive)}</strong></span>
+                <span>FIRE: <strong style="color:#FCD34D">${st.firePct.toFixed(1)}%</strong></span>
+              </div>
+              ${overDpsBanks.length > 0 ? `
+                <div class="m-dps-pill m-dps-alert">
+                  🚨 ${zh ? `存保警示：${overDpsBanks.map(b => b.inst).join('、')} 超出保障上限` : `DPS Alert: ${overDpsBanks.map(b => b.inst).join(', ')} exceeds limit`}
+                </div>
+              ` : `
+                <div class="m-dps-pill m-dps-ok">
+                  🛡️ ${zh ? 'HK$800,000 存款保障水位安全' : 'Deposit Protection Within Safe Limits'}
+                </div>
+              `}
+            </div>
+
+            <!-- Mobile Allocation Card -->
+            <div class="m-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+                <div>
+                  <div style="font-size:15px;font-weight:800">${t.allocTitle}</div>
+                  <div style="font-size:11px;color:var(--text-muted)">${zh ? '淨資產口徑（已扣按揭）' : 'Net Asset Basis'}</div>
+                </div>
+                <div class="segmented">
+                  <button class="seg-btn ${state.allocMode==='class'?'active':''}" onclick="state.allocMode='class';render()">${t.allocClass}</button>
+                  <button class="seg-btn ${state.allocMode==='ccy'?'active':''}" onclick="state.allocMode='ccy';render()">${t.allocCcy}</button>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:14px">
+                ${renderDonutSVG(allocList, t.kpiNetWorth.split(' ')[0], fmtM(st.netWorth))}
+                <div style="width:100%;display:flex;flex-direction:column;gap:8px">
+                  ${allocList.map((item, idx) => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;padding:6px 10px;border-radius:10px;background:var(--bg-sub)">
+                      <span style="display:flex;align-items:center;gap:8px;font-weight:600">
+                        <span class="legend-dot" style="background:${PALETTE[idx % PALETTE.length]}"></span>
+                        <span>${item.k}</span>
+                      </span>
+                      <span style="font-weight:700">${fmtM(item.v)} <span style="font-size:11px;color:var(--text-muted);font-weight:500">(${item.pct.toFixed(1)}%)</span></span>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            </div>
+          ` : ""}
+
+          ${state.mobileTab === "sim" ? `
+            <!-- Mobile Touch-Friendly What-If Simulator -->
+            <div class="m-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+                <div style="font-size:15px;font-weight:800">🎛️ ${zh ? 'What-If 現金配置模擬' : 'What-If Cash Simulator'}</div>
+                <span class="badge badge-emerald">+${fmtHKD(annualDelta)}/yr</span>
+              </div>
+              <div style="margin-bottom:14px">
+                <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+                  <span style="color:var(--text-muted)">${zh ? '可配置現金池' : 'Deployable Cash Pool'}</span>
+                  <strong style="color:#3B82F6">${fmtHKD(state.cashPool)}</strong>
+                </div>
+                <input type="range" class="m-slider" min="0" max="2000000" step="25000" value="${state.cashPool}" oninput="state.cashPool=Number(this.value);render()" />
+              </div>
+              ${state.simAssets.map(a => `
+                <div style="margin-bottom:12px;padding:10px;border-radius:12px;background:var(--bg-sub)">
+                  <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+                    <strong>${a.name} <span style="color:#10B981">(${a.yieldPct}%)</span></strong>
+                    <span>${a.pct}% · ${fmtHKD(state.cashPool * a.pct / 100)}</span>
+                  </div>
+                  <input type="range" class="m-slider" min="0" max="100" step="5" value="${a.pct}" oninput="setSimPct('${a.id}', this.value)" />
+                </div>
+              `).join("")}
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+                <div style="padding:10px;border-radius:12px;background:var(--bg-sub);text-align:center">
+                  <div style="font-size:10px;color:var(--text-muted)">${zh ? '加權息率' : 'Blended Yield'}</div>
+                  <div style="font-size:16px;font-weight:800;color:#10B981">${blendedYield.toFixed(2)}%</div>
+                </div>
+                <div style="padding:10px;border-radius:12px;background:var(--bg-sub);text-align:center">
+                  <div style="font-size:10px;color:var(--text-muted)">${zh ? '模擬後年被動收入' : 'New Annual Passive'}</div>
+                  <div style="font-size:16px;font-weight:800;color:#3B82F6">${fmtHKD(newAnnual)}</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mobile 12-Month Cash Flow Forecast -->
+            <div class="m-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+                <div style="font-size:14px;font-weight:800">${t.calTitle}</div>
+                <button class="icon-btn" style="padding:4px 8px;font-size:11px" onclick="state.showCashFlowModal=true;render()">⚙️</button>
+              </div>
+              ${renderStackedBarSVG(st.rows, t)}
+            </div>
+          ` : ""}
+
+          ${state.mobileTab === "tech" ? `
+            <!-- Mobile Tap-to-Expand Technical Analysis -->
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div style="font-size:15px;font-weight:800">📈 ${zh ? '1 個月技術與宏觀分析' : '1M Technical Analysis'}</div>
+              <div class="segmented">
+                <button class="seg-btn ${state.techMode==='stock'?'active':''}" onclick="state.techMode='stock';render()">${zh ? '股票/ETF' : 'Stocks'}</button>
+                <button class="seg-btn ${state.techMode==='fx'?'active':''}" onclick="state.techMode='fx';render()">FX</button>
+              </div>
+            </div>
+            ${techList.map(x => {
+              const isOpen = state.expandedTechSym === x.sym;
+              const sl = x.sl !== undefined ? x.sl : x.sup;
+              const tp = x.tp !== undefined ? x.tp : x.res;
+              const rr = calcRR(x.entry, sl, tp);
+              const dd = (x.high52w && x.high52w > 0) ? (((x.price - x.high52w) / x.high52w) * 100).toFixed(1) : "0.0";
+              return `
+                <div class="m-card" style="cursor:pointer" onclick="state.expandedTechSym=state.expandedTechSym==='${x.sym}'?'':'${x.sym}';render()">
+                  <div style="display:flex;justify-content:space-between;align-items:center">
+                    <div>
+                      <div style="display:flex;align-items:center;gap:8px">
+                        <span style="font-size:16px;font-weight:800">${x.sym}</span>
+                        <span class="badge ${x.trend==='Bullish'?'badge-emerald':x.trend==='Bearish'?'badge-coral':'badge-blue'}">${x.trend}</span>
+                      </div>
+                      <div style="font-size:11px;color:var(--text-muted);margin-top:2px">📌 ${zh ? (x.patternZh || x.trend) : (x.patternEn || x.trend)}</div>
+                    </div>
+                    <div style="text-align:right">
+                      <div style="font-size:16px;font-weight:800">${x.price}</div>
+                      <div style="font-size:11px;font-weight:700;color:${x.chg>=0?'#10B981':'#EF4444'}">1M: ${x.chg>=0?'+':''}${x.chg}% ${isOpen ? '▲' : '▼'}</div>
+                    </div>
+                  </div>
+                  ${isOpen ? `
+                    <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-subtle);font-size:12px;display:flex;flex-direction:column;gap:6px">
+                      <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">${zh ? '1M 支持位 / 阻力位' : 'Support / Resistance'}</span><strong>${x.sup} — ${x.res}</strong></div>
+                      <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">${zh ? '由 52 週高位回落' : 'From 52W High'}</span><strong style="color:#F59E0B">${dd}%</strong></div>
+                      <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">RSI(14) · R/R · ${zh ? '息率' : 'Yield'}</span><strong>${x.rsi} · ${rr}x · ${x.yld}</strong></div>
+                      <div style="padding:10px;border-radius:10px;background:var(--bg-sub);line-height:1.5;color:var(--text-secondary)">
+                        ${zh ? (x.macroZh || '') : (x.macroEn || '')}
+                      </div>
+                    </div>
+                  ` : ""}
+                </div>`;
+            }).join("")}
+          ` : ""}
+
+          ${state.mobileTab === "data" ? `
+            <!-- Mobile Data, Backup & Offline Status -->
+            <div class="m-card">
+              <div style="font-size:15px;font-weight:800;margin-bottom:10px">💾 ${zh ? '本地備份與還原 (.json)' : 'Local Backup & Restore'}</div>
+              <div style="font-size:12px;color:var(--text-muted);margin-bottom:12px">
+                ${zh ? '上次備份' : 'Last Backup'}: <strong>${state.lastBackupAt ? new Date(state.lastBackupAt).toLocaleString() : (zh ? '尚未備份' : 'Never')}</strong>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:10px">
+                <button class="btn-primary" style="width:100%;padding:12px" onclick="exportJsonBackup()">⬇️ ${zh ? '匯出本地備份 (.json)' : 'Export Local Backup (.json)'}</button>
+                <label class="btn-secondary" style="width:100%;padding:12px;text-align:center;cursor:pointer">
+                  ⬆️ ${zh ? '匯入還原 (.json)' : 'Import Restore (.json)'}
+                  <input type="file" accept=".json,application/json" style="display:none" onchange="importJsonBackup(event)" />
+                </label>
+              </div>
+            </div>
+
+            <div class="m-card">
+              <div style="font-size:15px;font-weight:800;margin-bottom:10px">📡 ${zh ? '離線狀態與安全設定' : 'Offline Cache & Security'}</div>
+              <div style="font-size:12px;display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
+                <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">${zh ? 'PWA 離線快取' : 'Offline Cache'}</span><strong style="color:${swReady ? '#10B981' : '#3B82F6'}">${swReady ? (zh ? '● 已就緒（支援飛航模式）' : '● Active (Offline Ready)') : (zh ? '● 快取初始化中' : '● Initializing')}</strong></div>
+                <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">${zh ? '儲存加密' : 'Encryption'}</span><strong style="color:#10B981">AES-GCM 256-bit</strong></div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px">
+                ${state.isDemo
+                  ? `<button class="btn-primary" style="width:100%;padding:10px" onclick="handleSignOut()">🔐 ${zh ? '切換至我的私人本地帳本' : 'Switch to My Private Vault'}</button>`
+                  : `<button class="btn-secondary" style="width:100%;padding:10px" onclick="loadDemoData()">✨ ${zh ? '載入 Demo 示範組合' : 'Load Demo Portfolio'}</button>`}
+                ${!state.isDemo ? `<button class="btn-secondary" style="width:100%;padding:10px" onclick="state.showChangePinModal=true;render()">🔑 ${zh ? '更改登入密碼' : 'Change Login PIN'}</button>` : ""}
+                <button class="icon-btn danger" style="width:100%;padding:10px;font-weight:700" onclick="handleSignOut()">${t.signOut}</button>
+              </div>
+            </div>
+          ` : ""}
+        </div>
+
+        <!-- Mobile Fixed Bottom Navigation Bar (4 Tabs, Thumb-Reachable) -->
+        <nav class="m-bottom-nav">
+          <button class="m-nav-btn ${state.mobileTab==='overview'?'active':''}" onclick="state.mobileTab='overview';render()">
+            <span class="m-nav-icon">🏠</span><span>${zh ? '總覽' : 'Overview'}</span>
+          </button>
+          <button class="m-nav-btn ${state.mobileTab==='sim'?'active':''}" onclick="state.mobileTab='sim';render()">
+            <span class="m-nav-icon">🎛️</span><span>${zh ? '模擬' : 'What-If'}</span>
+          </button>
+          <button class="m-nav-btn ${state.mobileTab==='tech'?'active':''}" onclick="state.mobileTab='tech';render()">
+            <span class="m-nav-icon">📈</span><span>${zh ? '分析' : 'Technical'}</span>
+          </button>
+          <button class="m-nav-btn ${state.mobileTab==='data'?'active':''}" onclick="state.mobileTab='data';render()">
+            <span class="m-nav-icon">⚙️</span><span>${zh ? '數據' : 'Data'}</span>
+          </button>
+        </nav>
+      `;
+    }
+
     function render() {
       const t = T[state.lang];
       const root = document.getElementById("app");
@@ -1619,6 +1918,9 @@
                 <div id="loginError" style="font-size:12px;color:#EF4444;min-height:18px;margin-bottom:10px;font-weight:600"></div>
                 <button type="submit" class="btn-primary" style="width:100%;padding:11px">${t.unlock}</button>
               </form>
+              <button type="button" class="btn-secondary" style="width:100%;padding:10px;margin-top:10px" onclick="enterPublicDemoMode()">
+                ✨ ${state.lang === 'zh' ? '免登入體驗 Demo 示範組合' : 'Explore Public Demo Portfolio'}
+              </button>
               <p style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:14px">${t.zeroEnum}</p>
             </div>
           </div>`;
@@ -1639,6 +1941,8 @@
       const newAnnual = st.annualPassive + annualDelta;
 
       root.innerHTML = `
+        <div class="mobile-shell">${renderMobileShell(st, t, allocList, allocatedPct, remainingPct, allocatedAmt, remainingCash, annualDelta, blendedYield, newAnnual)}</div>
+        <div class="desktop-shell">
         <header class="topbar">
           <div class="container topbar-inner">
             <div class="brand">
@@ -2277,6 +2581,7 @@
             </section>
           ` : ""}
         </main>
+        </div>
 
         ${state.modalRow ? `
           <div class="modal-backdrop">
@@ -2453,11 +2758,15 @@
       `;
     }
 
-    render();
+    if (Object.keys(getRegisteredUsers()).length === 0) {
+      enterPublicDemoMode();
+    } else {
+      render();
+    }
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch(() => {});
+        navigator.serviceWorker.register("./service-worker.js").catch(() => {});
       });
     }
   </script>
