@@ -957,6 +957,41 @@
       showTip(e, html);
     }
 
+    function showTechTip(e, idx) {
+      const list = state.techMode === "fx" ? state.fxTech : state.tech;
+      const x = list[idx];
+      if (!x) return;
+      const zh = state.lang === "zh";
+      const sl = x.sl !== undefined ? x.sl : x.sup;
+      const tp = x.tp !== undefined ? x.tp : x.res;
+      const rr = calcRR(x.entry, sl, tp);
+      const distSup = x.price > 0 ? (((x.price - x.sup) / x.price) * 100).toFixed(1) : "0.0";
+      const distRes = x.price > 0 ? (((x.res - x.price) / x.price) * 100).toFixed(1) : "0.0";
+      const rsiMsg = x.rsi < 30
+        ? (zh ? "RSI 超賣 (<30)：短線跌勢過急，接近技術支持位，可留意分批吸納或反彈機會。" : "RSI Oversold (<30): Stretched to downside near support; watch for mean-reversion / accumulation.")
+        : x.rsi > 70
+        ? (zh ? "RSI 過熱 (>70)：動能偏強但短線超買，追高風險較大，建議留意止賺位或等待回調。" : "RSI Overheated (>70): Strong momentum but short-term overbought; watch resistance / pullback risk.")
+        : (zh ? "RSI 中性 (30–70)：走勢處於健康區間，未見極端超買或超賣，適合按原定計劃持有或觀察突破。" : "RSI Neutral (30–70): Balanced momentum with no extreme overbought/oversold signal; hold or watch key levels.");
+      const trendMsg = x.trend === "Bullish"
+        ? (zh ? "上升趨勢（偏強）" : "Bullish (Upward momentum)")
+        : x.trend === "Bearish"
+        ? (zh ? "下跌趨勢（偏弱）" : "Bearish (Downward pressure)")
+        : (zh ? "橫行整固（區間震盪）" : "Sideways (Range-bound)");
+      const html = `
+        <div style="min-width:265px;max-width:310px;line-height:1.45">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(100,116,139,0.4);padding-bottom:5px;margin-bottom:6px">
+            <b style="font-size:13px">${x.sym} · ${zh ? '最新技術評估' : 'Latest Analysis'}</b>
+            <b style="color:${x.chg>=0?'#34D399':'#F87171'}">${x.price} (1M: ${x.chg>=0?'+':''}${x.chg}%)</b>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px"><span style="color:#94A3B8">${zh ? '趨勢方向' : 'Trend'}</span><b>${trendMsg}</b></div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px"><span style="color:#94A3B8">RSI(14) / ${zh ? '波幅' : 'Vol'}</span><b>${x.rsi} · ${x.vol}%</b></div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px"><span style="color:#94A3B8">${zh ? '距支持位 / 距阻力位' : 'To Support / Resistance'}</span><b>-${distSup}% / +${distRes}%</b></div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px dashed rgba(100,116,139,0.35)"><span style="color:#94A3B8">${zh ? '風險回報比 R/R · 孳息率' : 'R/R Ratio · Yield'}</span><b>${rr}x · ${x.yld}</b></div>
+          <div style="font-size:11px;color:#E2E8F0">${rsiMsg}</div>
+        </div>`;
+      showTip(e, html);
+    }
+
     function renderStackedBarSVG(rows, t) {
       const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
       const yielding = (rows || []).filter(r => r.type === "Asset" && (r.yld || 0) > 0);
@@ -1933,7 +1968,7 @@
                     </tr>
                   </thead>
                   <tbody>
-                    ${(state.techMode === 'fx' ? state.fxTech : state.tech).slice(0, 4).map(x => {
+                    ${(state.techMode === 'fx' ? state.fxTech : state.tech).slice(0, 4).map((x, idx) => {
                       const pos = Math.max(6, Math.min(94, ((x.price - x.sup) / ((x.res - x.sup) || 1)) * 100));
                       const tBadge = x.trend === 'Bullish' ? 'badge-emerald' : x.trend === 'Bearish' ? 'badge-coral' : 'badge-blue';
                       const rsiTag = x.rsi > 70
@@ -1942,7 +1977,7 @@
                         ? `<span class="badge badge-emerald">${x.rsi} ${state.lang==='zh'?'超賣':'Low'}</span>`
                         : `<span style="color:var(--text-secondary);font-weight:600">${x.rsi}</span>`;
                       return `
-                        <tr>
+                        <tr style="cursor:pointer" onmousemove="showTechTip(event,${idx})" onmouseleave="hideTip()" onclick="showTechTip(event,${idx})">
                           <td>
                             <div style="font-weight:700">${x.sym}</div>
                             <div style="font-size:10px;color:${x.chg>=0?'#10B981':'#EF4444'}">${x.price} (1M: ${x.chg>=0?'+':''}${x.chg}%)</div>
@@ -2046,7 +2081,7 @@
               </div>
             </div>
             <div class="grid-row3">
-              ${(state.techMode === 'fx' ? state.fxTech : state.tech).map(x => {
+              ${(state.techMode === 'fx' ? state.fxTech : state.tech).map((x, idx) => {
                 const sl = x.sl !== undefined ? x.sl : x.sup;
                 const tp = x.tp !== undefined ? x.tp : x.res;
                 const span = (x.res - x.sup) || 1;
@@ -2056,7 +2091,7 @@
                 const pnlPct = x.entry > 0 ? (((x.price - x.entry) / x.entry) * 100).toFixed(2) : "0.00";
                 const step = x.price < 1 ? 0.0005 : x.price > 500 ? 1 : x.price > 50 ? 0.2 : 0.01;
                 return `
-                  <div class="card">
+                  <div class="card" style="cursor:pointer" onmousemove="showTechTip(event,${idx})" onmouseleave="hideTip()">
                     <div class="card-header">
                       <div style="display:flex;align-items:center;gap:8px">
                         <span style="font-size:15px;font-weight:800">${x.sym}</span>
