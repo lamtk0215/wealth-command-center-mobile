@@ -319,6 +319,7 @@
 
     const state = {
       authed: false,
+      username: "",
       vaultHash: "",
       theme: "dark", // "dark" | "light"
       lang: "zh",
@@ -332,9 +333,10 @@
       dupIds: [],
       dupScanned: false,
       notice: "",
-      // Modal state for Edit / Add
+      // Modal state for Edit / Add / Change PIN
       modalRow: null,
       modalIsNew: false,
+      showChangePinModal: false,
       // Cash Simulator state (strict <= 100% total)
       cashPool: 0,
       simAssets: JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS)),
@@ -874,6 +876,7 @@
     function handleSignOut() {
       saveVaultData();
       state.authed = false;
+      state.username = "";
       state.vaultHash = "";
       state.ledger = [];
       state.cashPool = 0;
@@ -881,7 +884,54 @@
       state.dupIds = [];
       state.dupScanned = false;
       state.modalRow = null;
+      state.showChangePinModal = false;
       state.notice = "";
+      render();
+    }
+
+    async function handleChangePin(e) {
+      e.preventDefault();
+      const oldPin = document.getElementById("cpOldPin").value;
+      const newPin = document.getElementById("cpNewPin").value;
+      const confirmPin = document.getElementById("cpConfirmPin").value;
+      const errEl = document.getElementById("cpError");
+      const vid = state.username;
+
+      if (!vid) return;
+      if (newPin.length < 4) {
+        errEl.textContent = state.lang === "zh" ? "✗ 新密碼至少需要 4 個字元。" : "✗ New PIN must be at least 4 characters.";
+        return;
+      }
+      if (newPin !== confirmPin) {
+        errEl.textContent = state.lang === "zh" ? "✗ 兩次輸入的新密碼不一致。" : "✗ New PIN and confirmation do not match.";
+        return;
+      }
+
+      const oldBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(vid + ":" + oldPin));
+      const oldHash = Array.from(new Uint8Array(oldBuf)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 8);
+
+      const users = getRegisteredUsers();
+      if (!users[vid] || users[vid].pinHash !== oldHash) {
+        errEl.textContent = state.lang === "zh" ? "✗ 目前密碼不正確。" : "✗ Current PIN is incorrect.";
+        return;
+      }
+
+      const newBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(vid + ":" + newPin));
+      const newHash = Array.from(new Uint8Array(newBuf)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 8);
+
+      // Migrate vault data to new hash key
+      users[vid].pinHash = newHash;
+      saveRegisteredUsers(users);
+      state.vaultHash = newHash;
+      saveVaultData();
+      if (newHash !== oldHash) {
+        try { localStorage.removeItem("wcc_vault_" + oldHash); } catch (err) {}
+      }
+
+      state.showChangePinModal = false;
+      state.notice = state.lang === "zh"
+        ? "✓ 登入密碼已成功更新。"
+        : "✓ Login PIN updated successfully.";
       render();
     }
 
@@ -912,6 +962,7 @@
         saveRegisteredUsers(users);
       }
 
+      state.username = vid;
       state.vaultHash = vaultHash;
       let loaded = null;
       try {
@@ -931,6 +982,7 @@
       state.dupIds = [];
       state.dupScanned = false;
       state.modalRow = null;
+      state.showChangePinModal = false;
       state.notice = "";
       state.authed = true;
       saveVaultData();
@@ -1008,6 +1060,7 @@
               <span class="badge badge-emerald" title="Auto-refreshes yfinance & XE.com every 5 min">● Live 5m · ${state.lastSync}</span>
               <button class="icon-btn" onclick="toggleTheme()" title="Light / Dark Mode">${state.theme === 'dark' ? '☀️ Light' : '🌙 Dark'}</button>
               <button class="icon-btn" onclick="state.lang=state.lang==='zh'?'en':'zh';render()">${state.lang === 'zh' ? 'EN' : '繁中'}</button>
+              <button class="icon-btn" onclick="state.showChangePinModal=true;render()" title="${state.lang === 'zh' ? '更改密碼' : 'Change Password'}">🔑 ${state.lang === 'zh' ? '改密碼' : 'Change PIN'}</button>
               <button class="icon-btn danger" onclick="handleSignOut()">${t.signOut}</button>
             </div>
           </div>
@@ -1519,6 +1572,30 @@
               <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
                 <button type="button" class="btn-secondary" onclick="state.modalRow=null;render()">Cancel</button>
                 <button type="submit" class="btn-primary">Save</button>
+              </div>
+            </form>
+          </div>
+        ` : ""}
+        ${state.showChangePinModal ? `
+          <div class="modal-backdrop" onclick="if(event.target===this){state.showChangePinModal=false;render();}">
+            <form class="card modal-card" style="max-width:400px" onsubmit="handleChangePin(event)" autocomplete="off">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+                <h3 style="font-size:15px;font-weight:700">🔑 ${state.lang === 'zh' ? '更改登入密碼 (Change PIN)' : 'Change Login PIN'}</h3>
+                <button type="button" onclick="state.showChangePinModal=false;render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
+              </div>
+              <div style="font-size:12px;color:var(--text-muted);margin-bottom:12px">
+                ${state.lang === 'zh' ? '目前用戶' : 'Current User'}: <strong style="color:var(--text-main)">${state.username}</strong>
+              </div>
+              <label class="field-label">${state.lang === 'zh' ? '目前密碼 (Current PIN)' : 'Current PIN'}</label>
+              <input id="cpOldPin" type="password" required class="num-input" style="padding:10px;margin-bottom:10px" placeholder="••••" />
+              <label class="field-label">${state.lang === 'zh' ? '新密碼 (New PIN，至少 4 位)' : 'New PIN (min 4 chars)'}</label>
+              <input id="cpNewPin" type="password" required minlength="4" class="num-input" style="padding:10px;margin-bottom:10px" placeholder="••••" />
+              <label class="field-label">${state.lang === 'zh' ? '確認新密碼 (Confirm New PIN)' : 'Confirm New PIN'}</label>
+              <input id="cpConfirmPin" type="password" required minlength="4" class="num-input" style="padding:10px;margin-bottom:8px" placeholder="••••" />
+              <div id="cpError" style="font-size:12px;color:#EF4444;min-height:18px;margin-bottom:10px;font-weight:600"></div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+                <button type="button" class="btn-secondary" onclick="state.showChangePinModal=false;render()">${state.lang === 'zh' ? '取消' : 'Cancel'}</button>
+                <button type="submit" class="btn-primary">${state.lang === 'zh' ? '更新密碼' : 'Update PIN'}</button>
               </div>
             </form>
           </div>
