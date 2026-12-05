@@ -823,6 +823,43 @@
       return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block">${gridLines}${bars}</svg>`;
     }
 
+    function getRegisteredUsers() {
+      try {
+        return JSON.parse(localStorage.getItem("wcc_users") || "{}");
+      } catch (e) { return {}; }
+    }
+
+    function saveRegisteredUsers(users) {
+      try {
+        localStorage.setItem("wcc_users", JSON.stringify(users));
+      } catch (e) { /* ignore */ }
+    }
+
+    function checkUsernameStatus() {
+      const el = document.getElementById("loginVid");
+      const hint = document.getElementById("loginUserStatus");
+      const errEl = document.getElementById("loginError");
+      if (errEl) errEl.textContent = "";
+      if (!el || !hint) return;
+      const vid = el.value.trim().toLowerCase();
+      if (!vid) {
+        hint.textContent = "";
+        return;
+      }
+      const users = getRegisteredUsers();
+      if (users[vid]) {
+        hint.style.color = "#10B981";
+        hint.textContent = state.lang === "zh"
+          ? "✓ 此用戶名已註冊 — 請輸入您的 PIN 碼登入"
+          : "✓ Username already registered — enter your PIN to sign in";
+      } else {
+        hint.style.color = "#60A5FA";
+        hint.textContent = state.lang === "zh"
+          ? "✦ 尚未使用的用戶名 — 登入後將建立全新空白空間（所有數值為 0）"
+          : "✦ New username (not used yet) — will create a fresh empty vault (all 0)";
+      }
+    }
+
     function saveVaultData() {
       if (!state.authed || !state.vaultHash) return;
       try {
@@ -852,9 +889,29 @@
       e.preventDefault();
       const vid = document.getElementById("loginVid").value.trim().toLowerCase();
       const pin = document.getElementById("loginPin").value;
+      const errEl = document.getElementById("loginError");
+      if (!vid || !pin) return;
+
       const raw = new TextEncoder().encode(vid + ":" + pin);
       const buf = await crypto.subtle.digest("SHA-256", raw);
       const vaultHash = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 8);
+
+      const users = getRegisteredUsers();
+      if (users[vid]) {
+        if (users[vid].pinHash !== vaultHash) {
+          if (errEl) {
+            errEl.textContent = state.lang === "zh"
+              ? "✗ 密碼 / PIN 碼不正確，請重試。"
+              : "✗ Incorrect PIN for this username. Please try again.";
+          }
+          return;
+        }
+      } else {
+        // Register new username
+        users[vid] = { pinHash: vaultHash, createdAt: new Date().toISOString() };
+        saveRegisteredUsers(users);
+      }
+
       state.vaultHash = vaultHash;
       let loaded = null;
       try {
@@ -902,10 +959,12 @@
                 </div>
               </div>
               <form onsubmit="handleBlindLogin(event)" autocomplete="off">
-                <label class="field-label">空間代號 (Vault ID)</label>
-                <input id="loginVid" class="num-input" style="padding:10px;margin-bottom:12px" required placeholder="輸入自訂空間代號（不設公開名單）" />
-                <label class="field-label">私人 PIN 碼</label>
-                <input id="loginPin" class="num-input" style="padding:10px;margin-bottom:16px" type="password" required minlength="4" placeholder="••••" />
+                <label class="field-label">${state.lang === 'zh' ? '用戶名 / 空間代號 (Username)' : 'Username / Vault ID'}</label>
+                <input id="loginVid" class="num-input" style="padding:10px;margin-bottom:6px" required oninput="checkUsernameStatus()" placeholder="${state.lang === 'zh' ? '輸入用戶名' : 'Enter username'}" />
+                <div id="loginUserStatus" style="font-size:11px;min-height:16px;margin-bottom:10px"></div>
+                <label class="field-label">${state.lang === 'zh' ? '私人 PIN 碼' : 'Private PIN'}</label>
+                <input id="loginPin" class="num-input" style="padding:10px;margin-bottom:8px" type="password" required minlength="4" placeholder="••••" />
+                <div id="loginError" style="font-size:12px;color:#EF4444;min-height:18px;margin-bottom:10px;font-weight:600"></div>
                 <button type="submit" class="btn-primary" style="width:100%;padding:11px">${t.unlock}</button>
               </form>
               <p style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:14px">${t.zeroEnum}</p>
