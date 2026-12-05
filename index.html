@@ -298,21 +298,57 @@
     ];
 
     const TECH_BASE = [
-      { sym: "SGOV", price: 100.52, entry: 100.40, chg: +0.4, sup: 100.18, res: 100.68, trend: "Sideways", rsi: 54.2, vol: 1.1, yld: "4.85%", val: 497920 },
-      { sym: "TLT", price: 91.40, entry: 91.00, chg: -1.8, sup: 89.50, res: 94.80, trend: "Bearish", rsi: 27.4, vol: 14.8, yld: "4.40%", val: 248960 },
-      { sym: "3466.HK", price: 10.68, entry: 10.50, chg: +2.6, sup: 10.25, res: 11.05, trend: "Bullish", rsi: 62.8, vol: 13.5, yld: "6.20%", val: 215000 },
-      { sym: "2800.HK", price: 20.45, entry: 20.10, chg: +3.2, sup: 19.60, res: 21.30, trend: "Bullish", rsi: 66.5, vol: 21.5, yld: "3.40%", val: 320000 },
-      { sym: "TSLA", price: 342.50, entry: 330.00, chg: +8.4, sup: 318.2, res: 359.8, trend: "Bullish", rsi: 74.2, vol: 54.2, yld: "0.00%", val: 217840 },
-      { sym: "GC=F", price: 2685.0, entry: 2640.0, chg: +4.6, sup: 2590.0, res: 2740.0, trend: "Bullish", rsi: 72.6, vol: 15.4, yld: "0.00%", val: 0 }
+      { sym: "SGOV", price: 100.52, entry: 100.40, high52w: 100.78, chg: +0.4, sup: 100.18, res: 100.68, trend: "Sideways", rsi: 54.2, vol: 1.1, yld: "4.85%", val: 497920,
+        patternZh: "窄幅橫行 · 短債防禦", patternEn: "Tight Range · Yield Defense",
+        macroZh: "利率預期偏鷹（維持高息或加息風險），長債受壓反而利好 0–3 個月短線美債，幾乎零存續期風險且穩定鎖定 ~4.85% 現金息率。",
+        macroEn: "Hawkish rate outlook pressures long bonds while favoring 0–3M T-Bills, locking in ~4.85% yield with minimal duration risk." },
+      { sym: "TLT", price: 91.40, entry: 91.00, high52w: 101.64, chg: -1.8, sup: 89.50, res: 94.80, trend: "Bearish", rsi: 27.4, vol: 14.8, yld: "4.40%", val: 248960,
+        patternZh: "貼近支持位 · RSI 超賣", patternEn: "Near Support · RSI Oversold",
+        macroZh: "市場傾向睇高息維持更久甚至再加息，20 年期長債息率抽升令 TLT 受壓（相對利好短線美債）；但 RSI 跌破 30 進入超賣區，接近 89.50 關鍵支持位。",
+        macroEn: "Higher-for-longer / hike fears push long-end yields up, pressuring TLT (favoring short T-Bills); however RSI < 30 signals oversold near 89.50 support." },
+      { sym: "3466.HK", price: 10.68, entry: 10.50, high52w: 11.20, chg: +2.6, sup: 10.25, res: 11.05, trend: "Bullish", rsi: 62.8, vol: 13.5, yld: "6.20%", val: 215000,
+        patternZh: "向上突破回測支持", patternEn: "Breakout & Support Retest",
+        macroZh: "南向資金持續流入香港高息國企及銀行板塊，股價突破前橫行區後正回測支持位，兼享 6.2% 高息防守性。",
+        macroEn: "Southbound inflows into HK high-dividend SOEs & banks; price broke above prior range and is retesting support with a 6.2% yield cushion." },
+      { sym: "2800.HK", price: 20.45, entry: 20.10, high52w: 22.80, chg: +3.2, sup: 19.60, res: 21.30, trend: "Bullish", rsi: 66.5, vol: 21.5, yld: "3.40%", val: 320000,
+        patternZh: "橫行區間向上突破", patternEn: "Horizontal Range Breakout",
+        macroZh: "受惠中港政策預期改善及估值修復，恒指放量突破近一個月橫行區間，短線留意 21.30 阻力位獲利回吐壓力。",
+        macroEn: "Policy optimism & valuation re-rating drove an upward breakout from the 1M range; watch 21.30 resistance for near-term profit-taking." },
+      { sym: "TSLA", price: 342.50, entry: 330.00, high52w: 368.00, chg: +8.4, sup: 318.2, res: 359.8, trend: "Bullish", rsi: 74.2, vol: 54.2, yld: "0.00%", val: 217840,
+        patternZh: "強勢突破 · RSI 超買", patternEn: "Momentum Breakout · Overbought",
+        macroZh: "受 AI 自動駕駛及機器人敘事帶動，短線動能極強但 RSI 已升破 70 超買區且波幅高達 54%，不宜盲目追高，宜留意回測 318 支持。",
+        macroEn: "AI/FSD momentum fuels strong rally, but RSI > 70 and 54% volatility flag pullback risk; watch 318 support on any retest." },
+      { sym: "GC=F", price: 2685.0, entry: 2640.0, high52w: 2790.0, chg: +4.6, sup: 2590.0, res: 2740.0, trend: "Bullish", rsi: 72.6, vol: 15.4, yld: "0.00%", val: 0,
+        patternZh: "高位整固 · 避險突破", patternEn: "High Consolidation · Safe-Haven",
+        macroZh: "各國央行持續增持黃金加上地緣政治避險需求，金價雖面對美元偏強仍維持強勢，短線 RSI 偏高留意 2740 阻力。",
+        macroEn: "Central bank buying & geopolitical hedging keep gold resilient despite strong USD; elevated RSI warrants caution near 2740 resistance." }
     ];
 
     const FX_TECH_BASE = [
-      { sym: "USD/HKD", price: 7.782, entry: 7.775, chg: +0.12, sup: 7.752, res: 7.810, trend: "Sideways", rsi: 51.0, vol: 1.2, yld: "4.85%", val: 746880 },
-      { sym: "JPY/HKD", price: 0.0521, entry: 0.0510, chg: -2.40, sup: 0.0498, res: 0.0545, trend: "Bearish", rsi: 26.8, vol: 11.4, yld: "0.25%", val: 0 },
-      { sym: "AUD/HKD", price: 5.125, entry: 5.080, chg: +1.85, sup: 4.980, res: 5.240, trend: "Bullish", rsi: 71.5, vol: 9.6, yld: "4.20%", val: 179200 },
-      { sym: "GBP/HKD", price: 9.920, entry: 9.850, chg: +0.95, sup: 9.720, res: 10.120, trend: "Bullish", rsi: 63.2, vol: 7.8, yld: "4.50%", val: 0 },
-      { sym: "CAD/HKD", price: 5.650, entry: 5.600, chg: -0.65, sup: 5.540, res: 5.760, trend: "Sideways", rsi: 44.6, vol: 6.5, yld: "3.60%", val: 0 },
-      { sym: "EUR/HKD", price: 8.450, entry: 8.380, chg: +0.42, sup: 8.280, res: 8.620, trend: "Sideways", rsi: 55.8, vol: 7.1, yld: "3.10%", val: 0 }
+      { sym: "USD/HKD", price: 7.782, entry: 7.775, high52w: 7.848, chg: +0.12, sup: 7.752, res: 7.810, trend: "Sideways", rsi: 51.0, vol: 1.2, yld: "4.85%", val: 746880,
+        patternZh: "聯繫匯率中軸橫行", patternEn: "Peg Mid-Range Consolidation",
+        macroZh: "受香港聯繫匯率制度（7.75–7.85）保護，美港息差收窄令匯價穩守中軸，適合按定存或美債息差靈活配置。",
+        macroEn: "Anchored by HK's 7.75–7.85 peg; stable near mid-range, ideal for optimizing USD vs HKD deposit/T-Bill carry." },
+      { sym: "JPY/HKD", price: 0.0521, entry: 0.0510, high52w: 0.0568, chg: -2.40, sup: 0.0498, res: 0.0545, trend: "Bearish", rsi: 26.8, vol: 11.4, yld: "0.25%", val: 0,
+        patternZh: "逼近 52 週低位 · 雙底測試", patternEn: "Near 52W Low · Double-Bottom Test",
+        macroZh: "美元強勢及美日息差仍闊令日圓受壓，但 RSI 已跌穿 30 並逼近 52 週低位與日本央行干預警戒區，短線具技術反彈空間。",
+        macroEn: "Strong USD and wide US-JP rate gap weigh on JPY, but RSI < 30 near 52W lows & BoJ intervention zone creates bounce potential." },
+      { sym: "AUD/HKD", price: 5.125, entry: 5.080, high52w: 5.380, chg: +1.85, sup: 4.980, res: 5.240, trend: "Bullish", rsi: 71.5, vol: 9.6, yld: "4.20%", val: 179200,
+        patternZh: "向上突破 · 短線超買", patternEn: "Upward Breakout · Overbought",
+        macroZh: "澳洲央行立場相對偏鷹加上大宗商品價格企穩，澳元突破短期阻力並提供 4.2% 息率，但 RSI > 70 宜待回測 5.05–5.08 吸納。",
+        macroEn: "Hawkish RBA & firmer commodities lifted AUD above resistance with 4.2% yield; RSI > 70 suggests waiting for a 5.05–5.08 pullback." },
+      { sym: "GBP/HKD", price: 9.920, entry: 9.850, high52w: 10.420, chg: +0.95, sup: 9.720, res: 10.120, trend: "Bullish", rsi: 63.2, vol: 7.8, yld: "4.50%", val: 0,
+        patternZh: "上升通道回測中軸", patternEn: "Ascending Channel Retest",
+        macroZh: "英國通脹具黏性令英倫銀行減息步伐審慎，英鎊維持 4.5% 高息優勢，匯價在上升通道內健康運行。",
+        macroEn: "Sticky UK inflation keeps BoE cautious on cuts, supporting GBP's 4.5% yield carry within a healthy ascending channel." },
+      { sym: "CAD/HKD", price: 5.650, entry: 5.600, high52w: 5.920, chg: -0.65, sup: 5.540, res: 5.760, trend: "Sideways", rsi: 44.6, vol: 6.5, yld: "3.60%", val: 0,
+        patternZh: "區間下軌支持測試", patternEn: "Range Lower-Bound Test",
+        macroZh: "加拿大央行減息步伐較美聯儲快，加上油價震盪，加元偏軟並正測試 5.54 區間下軌支持。",
+        macroEn: "Faster BoC rate cuts vs Fed and choppy oil prices keep CAD soft, testing lower range support near 5.54." },
+      { sym: "EUR/HKD", price: 8.450, entry: 8.380, high52w: 8.980, chg: +0.42, sup: 8.280, res: 8.620, trend: "Sideways", rsi: 55.8, vol: 7.1, yld: "3.10%", val: 0,
+        patternZh: "貼近 52 週低位 / 半年前支持位", patternEn: "Near 52W Low / 6M Support",
+        macroZh: "美元強勢加上歐元區經濟偏弱與減息預期，歐羅已從 52 週高位明顯回落，目前逼近半年前上升浪前的關鍵支持位（8.28），留意築底訊號。",
+        macroEn: "Strong USD and soft Eurozone growth pulled EUR down from its 52W high toward key 6M pre-rally support (8.28); watch for basing." }
     ];
 
     const FX_MAP = { HKD: 1.0, USD: 7.78, CAD: 5.65, GBP: 9.92, AUD: 5.12, EUR: 8.45, JPY: 0.052, CNY: 1.08 };
@@ -967,27 +1003,23 @@
       const rr = calcRR(x.entry, sl, tp);
       const distSup = x.price > 0 ? (((x.price - x.sup) / x.price) * 100).toFixed(1) : "0.0";
       const distRes = x.price > 0 ? (((x.res - x.price) / x.price) * 100).toFixed(1) : "0.0";
-      const rsiMsg = x.rsi < 30
-        ? (zh ? "RSI 超賣 (<30)：短線跌勢過急，接近技術支持位，可留意分批吸納或反彈機會。" : "RSI Oversold (<30): Stretched to downside near support; watch for mean-reversion / accumulation.")
-        : x.rsi > 70
-        ? (zh ? "RSI 過熱 (>70)：動能偏強但短線超買，追高風險較大，建議留意止賺位或等待回調。" : "RSI Overheated (>70): Strong momentum but short-term overbought; watch resistance / pullback risk.")
-        : (zh ? "RSI 中性 (30–70)：走勢處於健康區間，未見極端超買或超賣，適合按原定計劃持有或觀察突破。" : "RSI Neutral (30–70): Balanced momentum with no extreme overbought/oversold signal; hold or watch key levels.");
-      const trendMsg = x.trend === "Bullish"
-        ? (zh ? "上升趨勢（偏強）" : "Bullish (Upward momentum)")
-        : x.trend === "Bearish"
-        ? (zh ? "下跌趨勢（偏弱）" : "Bearish (Downward pressure)")
-        : (zh ? "橫行整固（區間震盪）" : "Sideways (Range-bound)");
+      const drawdown = (x.high52w && x.high52w > 0) ? (((x.price - x.high52w) / x.high52w) * 100).toFixed(1) : "0.0";
+      const pattern = zh ? (x.patternZh || x.trend) : (x.patternEn || x.trend);
+      const macro = zh ? (x.macroZh || "") : (x.macroEn || "");
       const html = `
-        <div style="min-width:265px;max-width:310px;line-height:1.45">
+        <div style="min-width:285px;max-width:340px;line-height:1.45">
           <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(100,116,139,0.4);padding-bottom:5px;margin-bottom:6px">
-            <b style="font-size:13px">${x.sym} · ${zh ? '最新技術評估' : 'Latest Analysis'}</b>
+            <b style="font-size:13px">${x.sym} · ${zh ? '技術與宏觀快評' : 'Tech & Macro Brief'}</b>
             <b style="color:${x.chg>=0?'#34D399':'#F87171'}">${x.price} (1M: ${x.chg>=0?'+':''}${x.chg}%)</b>
           </div>
-          <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px"><span style="color:#94A3B8">${zh ? '趨勢方向' : 'Trend'}</span><b>${trendMsg}</b></div>
+          <div style="margin-bottom:6px">
+            <span style="display:inline-block;padding:2px 7px;border-radius:6px;background:rgba(59,130,246,0.2);color:#93C5FD;font-size:11px;font-weight:700">📌 ${pattern}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px"><span style="color:#94A3B8">${zh ? '由 52 週高位回落' : 'From 52W High'} (${x.high52w || '-'})</span><b style="color:#FBBF24">${drawdown}%</b></div>
           <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px"><span style="color:#94A3B8">RSI(14) / ${zh ? '波幅' : 'Vol'}</span><b>${x.rsi} · ${x.vol}%</b></div>
           <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px"><span style="color:#94A3B8">${zh ? '距支持位 / 距阻力位' : 'To Support / Resistance'}</span><b>-${distSup}% / +${distRes}%</b></div>
           <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px dashed rgba(100,116,139,0.35)"><span style="color:#94A3B8">${zh ? '風險回報比 R/R · 孳息率' : 'R/R Ratio · Yield'}</span><b>${rr}x · ${x.yld}</b></div>
-          <div style="font-size:11px;color:#E2E8F0">${rsiMsg}</div>
+          <div style="font-size:11px;color:#E2E8F0"><strong style="color:#93C5FD">${zh ? '宏觀與技術背景：' : 'Macro & Setup: '}</strong>${macro}</div>
         </div>`;
       showTip(e, html);
     }
