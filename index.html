@@ -359,7 +359,7 @@
         dpsTitle: "全球存款與投資帳戶保障監控 (HK / 海外 / 券商)", dpsLimit: "各區保障上限", dpsOver: "超出保障上限", dpsSafe: "受保障",
         holdingsTitle: "核心持倉與 1 個月技術面快覽", colAsset: "資產 / 代號", colVal: "市值", colYield: "孳息率", colRange: "1M 支持位 — 阻力位",
         addRow: "補加遺漏紀錄", scanDup: "掃描重複項", rmDup: "一鍵去重", noDup: "未發現重複紀錄", dupFound: "偵測到疑似重複紀錄",
-        dlTemplate: "下載標準 Excel 模板", upTemplate: "上傳 Excel 模板", upScan: "上傳結單掃描 (OCR)",
+        dlTemplate: "下載標準 CSV / Excel 模板", upTemplate: "上傳 CSV / Excel 模板", upScan: "上傳結單掃描 (OCR)",
         simTitle: "多資金池現金配置 What-If 模擬器", simPool: "總現金配置池", simIdle: "剩餘閒置現金",
         simBefore: "目前組合", simAfter: "模擬配置後", simYield: "模擬後加權孳息率", simDelta: "預計每年新增被動收入",
         signOut: "登出", unlock: "解鎖個人財富空間",
@@ -367,7 +367,7 @@
       },
       en: {
         title: "Wealth Command Centre", sub: "Private Banking Edition",
-        viewTotal: "Total Net Worth", viewExcl: "Dashboard_Excl_Property",
+        viewTotal: "Total Net Worth", viewExcl: "Excl. Property",
         tab1: "Overview", tab2: "Data & Ledger", tab3: "1M Technicals", tab4: "Cash Simulator", tab5: "Settings & Backup",
         kpiNetWorth: "Total Net Worth", kpiLiquid: "Liquid & Yielding Assets", kpiPassive: "Est. Annual Passive Income", kpiFire: "FIRE Progress",
         allocTitle: "Portfolio Allocation", allocClass: "Asset Class", allocCcy: "Currency",
@@ -375,7 +375,7 @@
         dpsTitle: "Deposit & Brokerage Protection Monitor (HK / Overseas)", dpsLimit: "Local Limits", dpsOver: "Exceeds Limit", dpsSafe: "Protected",
         holdingsTitle: "Core Holdings & 1M Technical Range", colAsset: "Asset / Symbol", colVal: "Value", colYield: "Yield", colRange: "1M Support — Resistance",
         addRow: "Add Missing Row", scanDup: "Scan Duplicates", rmDup: "Remove Duplicates", noDup: "No duplicates found", dupFound: "Duplicate records detected",
-        dlTemplate: "Download Excel Template", upTemplate: "Upload Excel", upScan: "Upload Scan (OCR)",
+        dlTemplate: "Download CSV / Excel Template", upTemplate: "Upload CSV / Excel", upScan: "Upload Scan (OCR)",
         simTitle: "Multi-Pool Cash Allocation What-If Simulator", simPool: "Total Cash Pool", simIdle: "Remaining Idle Cash",
         simBefore: "Current Portfolio", simAfter: "Simulated Portfolio", simYield: "Simulated Blended Yield", simDelta: "Est. Annual Income Uplift",
         signOut: "Sign Out", unlock: "Unlock Private Vault",
@@ -775,8 +775,9 @@
       const fireTarget = getFireTargetHkd();
       const netWorth = assets - liab;
       const snap = state.lastSnapshot;
-      const netWorthDelta = snap ? (netWorth - snap.netWorth) : 0;
-      const netWorthDeltaPct = (snap && Math.abs(snap.netWorth) > 0) ? (netWorthDelta / Math.abs(snap.netWorth) * 100) : 0;
+      const snapBase = snap ? (state.view === "Total" ? snap.netWorth : (typeof snap.netWorthExclProp === "number" ? snap.netWorthExclProp : netWorth)) : netWorth;
+      const netWorthDelta = snap ? (netWorth - snapBase) : 0;
+      const netWorthDeltaPct = (snap && Math.abs(snapBase) > 0) ? (netWorthDelta / Math.abs(snapBase) * 100) : 0;
       const daysSinceUpdate = snap && snap.updatedAt ? Math.max(0, Math.floor((nowMs - snap.updatedAt) / 86400000)) : 0;
       const netClassEntries = Object.entries(byClass).filter(([, v]) => v > 0);
       const netClassTotal = netClassEntries.reduce((s, [, v]) => s + v, 0);
@@ -1697,9 +1698,20 @@
       render();
     }
 
+    function computeBothNetWorths() {
+      let totA = 0, totL = 0, exA = 0, exL = 0;
+      (state.ledger || []).forEach(r => {
+        const hkd = r.local * r.fx;
+        const isProp = (r.cls || "").includes("Property") || (r.cls || "").includes("Mortgage");
+        if (r.type === "Liability") { totL += hkd; if (!isProp) exL += hkd; }
+        else { totA += hkd; if (!isProp) exA += hkd; }
+      });
+      return { netWorth: totA - totL, netWorthExclProp: exA - exL };
+    }
+
     function saveNetWorthSnapshot() {
-      const st = getStats();
-      state.lastSnapshot = { netWorth: st.netWorth, updatedAt: Date.now() };
+      const nw = computeBothNetWorths();
+      state.lastSnapshot = { netWorth: nw.netWorth, netWorthExclProp: nw.netWorthExclProp, updatedAt: Date.now() };
       state.notice = state.lang === "zh" ? "📸 已記錄目前淨資產基準快照。" : "📸 Saved current Net Worth baseline snapshot.";
       render();
     }
@@ -1777,7 +1789,8 @@
       state.cashPool = 500000;
       state.simAssets = JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
       state.isDemo = true;
-      state.lastSnapshot = { netWorth: getStats().netWorth * 0.976, updatedAt: Date.now() - 3 * 86400000 };
+      const demoNw = computeBothNetWorths();
+      state.lastSnapshot = { netWorth: demoNw.netWorth * 0.976, netWorthExclProp: demoNw.netWorthExclProp * 0.976, updatedAt: Date.now() - 3 * 86400000 };
       state.notice = "";
       render();
     }
@@ -2090,16 +2103,16 @@
 
         <!-- Mobile Fixed Bottom Navigation Bar (4 Tabs, Thumb-Reachable) -->
         <nav class="m-bottom-nav">
-          <button class="m-nav-btn ${state.mobileTab==='overview'?'active':''}" onclick="state.mobileTab='overview';render()">
+          <button class="m-nav-btn ${state.mobileTab==='overview'?'active':''}" onclick="state.mobileTab='overview';window.scrollTo(0,0);render()">
             <span class="m-nav-icon">🏠</span><span>${zh ? '總覽' : 'Overview'}</span>
           </button>
-          <button class="m-nav-btn ${state.mobileTab==='sim'?'active':''}" onclick="state.mobileTab='sim';render()">
+          <button class="m-nav-btn ${state.mobileTab==='sim'?'active':''}" onclick="state.mobileTab='sim';window.scrollTo(0,0);render()">
             <span class="m-nav-icon">🎛️</span><span>${zh ? '模擬' : 'What-If'}</span>
           </button>
-          <button class="m-nav-btn ${state.mobileTab==='tech'?'active':''}" onclick="state.mobileTab='tech';render()">
+          <button class="m-nav-btn ${state.mobileTab==='tech'?'active':''}" onclick="state.mobileTab='tech';window.scrollTo(0,0);render()">
             <span class="m-nav-icon">📈</span><span>${zh ? '分析' : 'Technical'}</span>
           </button>
-          <button class="m-nav-btn ${state.mobileTab==='data'?'active':''}" onclick="state.mobileTab='data';render()">
+          <button class="m-nav-btn ${state.mobileTab==='data'?'active':''}" onclick="state.mobileTab='data';window.scrollTo(0,0);render()">
             <span class="m-nav-icon">📒</span><span>${zh ? '帳本' : 'Data'}</span>
           </button>
         </nav>
@@ -2185,7 +2198,7 @@
               </select>
               <button class="icon-btn" onclick="switchLayoutMode('mobile')" title="${state.lang === 'zh' ? '預覽手機版介面' : 'Preview Mobile View'}">📱</button>
               <button class="icon-btn" onclick="toggleTheme()" title="Light / Dark Mode">${state.theme === 'dark' ? '☀️ Light' : '🌙 Dark'}</button>
-              <button class="icon-btn" onclick="state.lang=state.lang==='zh'?'en':'zh';render()">${state.lang === 'zh' ? 'EN' : '繁中'}</button>
+              <button class="icon-btn" onclick="state.lang=state.lang==='zh'?'en':'zh';state.notice='';render()">${state.lang === 'zh' ? 'EN' : '繁中'}</button>
               <button class="icon-btn" onclick="state.showChangePinModal=true;render()" title="${state.lang === 'zh' ? '更改密碼' : 'Change Password'}">🔑 ${state.lang === 'zh' ? '改密碼' : 'Change PIN'}</button>
               <button class="icon-btn danger" onclick="handleSignOut()">${t.signOut}</button>
             </div>
@@ -2304,7 +2317,7 @@
               <div class="card-header">
                 <div>
                   <div class="card-title">${t.allocTitle}</div>
-                  <div class="card-sub">${state.view} · ${state.lang === 'zh' ? '淨資產口徑（已扣除按揭及負債）' : 'Net Asset Basis (Liabilities & Mortgage Netted)'}</div>
+                  <div class="card-sub">${state.view === 'Total' ? t.viewTotal : t.viewExcl} · ${state.lang === 'zh' ? '淨資產口徑（已扣除按揭及負債）' : 'Net Asset Basis (Liabilities & Mortgage Netted)'}</div>
                 </div>
                 <div class="segmented">
                   <button class="seg-btn ${state.allocMode==='class'?'active':''}" onclick="state.allocMode='class';render()">${t.allocClass}</button>
@@ -2725,7 +2738,7 @@
                 </div>
               </div>
 
-              <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:18px">
+              <div class="card" style="display:flex;flex-direction:column;justify-content:flex-start;gap:16px">
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
                   <div style="background:var(--bg-sub);border:1px solid var(--border-subtle);border-radius:12px;padding:16px">
                     <div style="font-size:11px;color:var(--text-muted)">${t.simYield}</div>
