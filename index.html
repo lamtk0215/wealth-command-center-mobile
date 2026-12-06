@@ -2670,19 +2670,17 @@
           ` : ""}
 
           ${state.mobileTab === "data" ? `
-            <!-- Mobile Google Drive Link Reader + Scan OCR -->
+            <!-- Mobile Import / Template / Scan OCR -->
             <div class="m-card">
-              <div style="font-size:15px;font-weight:800;margin-bottom:8px">🔗 ${zh ? 'Google Drive 連結讀取 & OCR 掃描' : 'Google Drive Reader & OCR Scan'}</div>
-              <input id="mGdriveUrl" class="num-input" style="padding:10px;margin-bottom:8px;font-size:12px" value="${state.gdriveUrl || ''}" placeholder="${zh ? '貼上 Google Drive 檔案或資料夾連結' : 'Paste Google Drive File/Folder URL'}" />
+              <div style="font-size:15px;font-weight:800;margin-bottom:8px">📂 ${zh ? '帳本匯入、範本與 OCR 掃描' : 'Import, Template & OCR Scan'}</div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                <button class="btn-primary" style="padding:10px;font-size:12px" onclick="parseGdriveLink('mGdriveUrl')">📥 ${zh ? '讀取公開 Sheet' : 'Fetch Sheet'}</button>
-                <button class="btn-secondary" style="padding:10px;font-size:12px" onclick="exportCsvTemplate()">⬇️ ${zh ? '下載 CSV 範本' : 'CSV Template'}</button>
-                <label class="btn-secondary" style="padding:10px;font-size:12px;text-align:center;cursor:pointer">
+                <button class="btn-secondary" style="padding:10px;font-size:12px" onclick="downloadExcelTemplate()">⬇️ ${zh ? '下載 CSV 範本' : 'CSV Template'}</button>
+                <label class="btn-primary" style="padding:10px;font-size:12px;text-align:center;cursor:pointer">
                   📄 ${zh ? '上傳多檔 CSV/JSON' : 'Upload Files'}
                   <input type="file" multiple accept=".csv,.tsv,.txt,.json" style="display:none" onchange="handleFolderOrFilesUpload(event)" />
                 </label>
-                <label class="btn-secondary" style="padding:10px;font-size:12px;text-align:center;cursor:pointer">
-                  📷 ${zh ? '結單 OCR' : 'Scan OCR'}
+                <label class="btn-secondary" style="grid-column:1 / -1;padding:10px;font-size:12px;text-align:center;cursor:pointer">
+                  📷 ${zh ? '結單 OCR 掃描' : 'Scan Statement OCR'}
                   <input type="file" accept="image/*,.pdf" style="display:none" onchange="runMockOcr(event)" />
                 </label>
               </div>
@@ -3184,12 +3182,6 @@
           ` : ""}
 
           ${state.tab === "tab2" ? `
-            <!-- Google Drive Link Reader Bar -->
-            <div class="card" style="margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;gap:10px">
-              <span style="font-size:12px;font-weight:700;white-space:nowrap">🔗 ${state.lang === 'zh' ? 'Google Drive 連結讀取' : 'Google Drive Reader'}</span>
-              <input id="dGdriveUrl" class="num-input" style="flex:1;min-width:240px;padding:7px 10px" value="${state.gdriveUrl || ''}" placeholder="${state.lang === 'zh' ? '貼上 Google Drive 檔案或資料夾連結 (Paste Google Drive File/Folder URL)' : 'Paste Google Drive File/Folder URL'}" />
-              <button class="btn-primary" style="padding:7px 14px" onclick="parseGdriveLink('dGdriveUrl')">📥 ${state.lang === 'zh' ? '讀取並解析 (Fetch & Parse)' : 'Fetch & Parse'}</button>
-            </div>
             <!-- Import / Export / OCR Bar -->
             <div class="card" style="margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
               <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
