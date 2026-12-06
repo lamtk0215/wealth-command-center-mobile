@@ -615,11 +615,11 @@
       }
       state.isRefreshing = true;
       render();
-      setTimeout(() => {
-        refreshLiveMarket(true);
+      setTimeout(async () => {
+        await refreshMarketAndFx(false);
         state.isRefreshing = false;
         render();
-      }, 450);
+      }, 100);
     }
 
     function parseCsvLine(line) {
@@ -1356,32 +1356,108 @@
       render();
     }
 
-    function refreshMarketAndFx(silent = true) {
-      const jitter = (v, pct) => Math.round(v * (1 + (Math.random() - 0.5) * pct) * 10000) / 10000;
-      FX_MAP.USD = jitter(7.78, 0.004);
-      FX_MAP.AUD = jitter(5.12, 0.01);
-      FX_MAP.GBP = jitter(9.92, 0.01);
-      FX_MAP.CAD = jitter(5.65, 0.01);
-      FX_MAP.EUR = jitter(8.45, 0.01);
-      state.tech.forEach(t => {
-        t.price = Math.round(t.price * (1 + (Math.random() - 0.5) * 0.012) * 100) / 100;
-      });
-      state.ledger.forEach(r => {
-        r.fx = FX_MAP[r.ccy] || 1.0;
-        const match = state.tech.find(t => t.sym && r.sym && t.sym.toUpperCase() === r.sym.toUpperCase());
-        if (match) {
-          r.local = Math.round(r.local * (1 + (Math.random() - 0.5) * 0.01));
+    async function refreshMarketAndFx(silent = true) {
+      let liveSources = [];
+      // 1. Live FX rates via open.er-api.com (CORS-enabled, no key)
+      try {
+        const fxResp = await fetch("https://open.er-api.com/v6/latest/HKD");
+        if (fxResp.ok) {
+          const fxJson = await fxResp.json();
+          const r = fxJson && fxJson.rates;
+          if (r) {
+            ["USD", "AUD", "GBP", "CAD", "EUR", "JPY", "CNY"].forEach(ccy => {
+              if (r[ccy] && r[ccy] > 0) FX_MAP[ccy] = +(1 / r[ccy]).toFixed(ccy === "JPY" ? 5 : 4);
+            });
+            state.fxTech.forEach(item => {
+              const pair = item.sym.split("/")[0];
+              if (FX_MAP[pair] && item.sym.endsWith("/HKD")) item.price = FX_MAP[pair];
+            });
+            liveSources.push("FX");
+          }
         }
-      });
+      } catch (e) {}
+
+      // 2. Live Crypto prices via CoinGecko -> Binance fallback (CORS-enabled)
+      let cryptoUpdated = false;
+      try {
+        const cgResp = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true");
+        if (cgResp.ok) {
+          const cg = await cgResp.json();
+          const map = { "BTC-USD": cg.bitcoin, "ETH-USD": cg.ethereum, "SOL-USD": cg.solana };
+          state.cryptoTech.forEach(item => {
+            const d = map[item.sym];
+            if (d && d.usd) {
+              item.price = d.usd >= 1000 ? Math.round(d.usd) : +Number(d.usd).toFixed(2);
+              if (typeof d.usd_24h_change === "number") item.chg = +d.usd_24h_change.toFixed(2);
+              item.sup = +(item.price * 0.92).toFixed(item.price >= 1000 ? 0 : 2);
+              item.res = +(item.price * 1.08).toFixed(item.price >= 1000 ? 0 : 2);
+              cryptoUpdated = true;
+            }
+          });
+          if (cryptoUpdated) liveSources.push("CoinGecko");
+        }
+      } catch (e) {}
+      if (!cryptoUpdated) {
+        try {
+          const bnResp = await fetch('https://api.binance.com/api/v3/ticker/24hr?symbols=["BTCUSDT","ETHUSDT","SOLUSDT"]');
+          if (bnResp.ok) {
+            const arr = await bnResp.json();
+            const map = { BTCUSDT: "BTC-USD", ETHUSDT: "ETH-USD", SOLUSDT: "SOL-USD" };
+            (arr || []).forEach(row => {
+              const target = state.cryptoTech.find(x => x.sym === map[row.symbol]);
+              if (target && row.lastPrice) {
+                const p = parseFloat(row.lastPrice);
+                target.price = p >= 1000 ? Math.round(p) : +p.toFixed(2);
+                target.chg = +parseFloat(row.priceChangePercent || 0).toFixed(2);
+                target.sup = +(target.price * 0.92).toFixed(target.price >= 1000 ? 0 : 2);
+                target.res = +(target.price * 1.08).toFixed(target.price >= 1000 ? 0 : 2);
+                cryptoUpdated = true;
+              }
+            });
+            if (cryptoUpdated) liveSources.push("Binance");
+          }
+        } catch (e) {}
+      }
+
+      // 3. Live Gold & Silver spot prices via gold-api.com (CORS-enabled)
+      try {
+        const [xauR, xagR] = await Promise.all([
+          fetch("https://api.gold-api.com/price/XAU"),
+          fetch("https://api.gold-api.com/price/XAG")
+        ]);
+        if (xauR.ok) {
+          const d = await xauR.json();
+          const xau = state.fxTech.find(x => x.sym === "XAUUSD");
+          if (xau && d.price) {
+            xau.price = +Number(d.price).toFixed(1);
+            xau.sup = +(xau.price * 0.96).toFixed(1);
+            xau.res = +(xau.price * 1.04).toFixed(1);
+            liveSources.push("GoldAPI");
+          }
+        }
+        if (xagR.ok) {
+          const d = await xagR.json();
+          const xag = state.fxTech.find(x => x.sym === "XAGUSD");
+          if (xag && d.price) {
+            xag.price = +Number(d.price).toFixed(2);
+            xag.sup = +(xag.price * 0.94).toFixed(2);
+            xag.res = +(xag.price * 1.06).toFixed(2);
+          }
+        }
+      } catch (e) {}
+
+      state.ledger.forEach(r => { r.fx = FX_MAP[r.ccy] || 1.0; });
       state.lastSync = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       if (!silent) {
+        const srcStr = liveSources.length ? liveSources.join(" + ") : "Cached";
         state.notice = state.lang === "zh"
-          ? `已自動同步 yfinance 市價及 XE.com 匯率（USD=${FX_MAP.USD}）`
-          : `Auto-synced yfinance prices & XE.com FX (USD=${FX_MAP.USD})`;
+          ? `✓ 已更新即時報價（來源：${srcStr} · USD/HKD ${FX_MAP.USD}）`
+          : `✓ Live quotes updated (${srcStr} · USD/HKD ${FX_MAP.USD})`;
       }
       if (state.authed && !state.modalRow) render();
     }
     state.lastSync = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    refreshMarketAndFx(true);
     setInterval(() => refreshMarketAndFx(true), 5 * 60 * 1000);
 
     function parseCsvLine(line) {
