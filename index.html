@@ -401,7 +401,7 @@
       { id: "REC-010", type: "Liability", inst: "BOCHK", cls: "按揭 Mortgage", sym: "", name: "Home Mortgage Loan", ccy: "HKD", local: 3350000, fx: 1.0, yld: 0.036, mat: "2048-06-01", src: "Manual_Web", status: "Confirmed" },
       { id: "REC-011", type: "Liability", inst: "HSBC 匯豐", cls: "信用卡 Credit Card", sym: "", name: "HSBC Visa Signature Card", ccy: "HKD", local: 28500, fx: 1.0, yld: 0.0, mat: "2026-12-25", src: "Manual_Web", status: "Confirmed" },
       { id: "REC-012", type: "Liability", inst: "Citibank", cls: "信用卡 Credit Card", sym: "", name: "Citi Cash Back Card", ccy: "HKD", local: 16200, fx: 1.0, yld: 0.0, mat: "2026-12-28", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-013", type: "Asset", inst: "HSBC 匯豐", cls: "金銀外匯", sym: "XAUUSD", name: "Paper Gold (XAU/USD)", ccy: "USD", local: 12000, fx: 7.78, yld: 0.0, mat: "", src: "Manual_Web", status: "Confirmed" },
+      { id: "REC-013", type: "Asset", inst: "HSBC 匯豐", cls: "金銀外匯", sym: "GOLD", name: "Spot Gold (GOLD)", ccy: "USD", local: 12000, fx: 7.78, yld: 0.0, mat: "", src: "Manual_Web", status: "Confirmed" },
       { id: "REC-014", type: "Asset", inst: "HashKey / IBKR", cls: "加密貨幣 Crypto", sym: "BTC-USD", name: "Bitcoin (BTC)", ccy: "USD", local: 15000, fx: 7.78, yld: 0.0, mat: "", src: "Manual_Web", status: "Confirmed" }
     ];
 
@@ -475,7 +475,7 @@
     ];
 
     const GOLD_FX_TECH_BASE = [
-      { sym: "XAUUSD", price: 3298.0, entry: 3240.0, high52w: 3420.0, chg: +4.6, sup: 3180.0, res: 3420.0, trend: "Bullish", rsi: 68.4, vol: 22.7, iv: 22.7, yld: "0.00%", val: 93360,
+      { sym: "GOLD", price: 3700.0, entry: 3650.0, high52w: 3820.0, chg: +4.6, sup: 3580.0, res: 3820.0, trend: "Bullish", rsi: 68.4, vol: 22.7, iv: 22.7, yld: "0.00%", val: 93360,
         patternZh: "現貨黃金 · 避險趨勢強勢", patternEn: "Spot Gold · Safe-Haven Uptrend",
         macroZh: "各國央行持續增持黃金加上避險需求，以 22.7% IV 計算 1 個月 68% 波幅區間清晰，回測支持可分注。",
         macroEn: "Central bank buying & safe-haven demand underpin gold; 22.7% IV defines a clear 1M 68% expected range." },
@@ -1043,6 +1043,10 @@
       const ivPct = Number(x.iv !== undefined ? x.iv : (x.vol || 20));
       const iv = Math.max(0.005, ivPct / 100);
       const mid = Number(x.price || 1);
+      const tp = Number(x.tp !== undefined ? x.tp : (x.res || mid * 1.05));
+      const distPct = Math.abs(tp - mid) / Math.max(0.0001, mid);
+      const estDays = Math.max(1, Math.round(Math.pow(distPct / iv, 2) * 365));
+      const isDayTrade = estDays <= 2;
       const m68 = iv / Math.sqrt(12);
       const m80 = m68 * 1.28;
       const m90 = m68 * 1.64;
@@ -1050,6 +1054,8 @@
       const fmt = (v) => Number(v).toFixed(dec);
       return {
         ivPct: ivPct.toFixed(1),
+        estDays,
+        isDayTrade,
         pct68: (m68 * 100).toFixed(1),
         pct80: (m80 * 100).toFixed(1),
         pct90: (m90 * 100).toFixed(1),
@@ -1067,7 +1073,7 @@
       (state.ledger || []).forEach(r => {
         if (r.type === "Asset" && r.sym && !r.sym.startsWith("TD-")) {
           const s = r.sym.trim().toUpperCase();
-          if (s && !s.includes("XAU") && !s.includes("XAG") && !s.endsWith("-USD")) {
+          if (s && !s.includes("GOLD") && !s.includes("XAU") && !s.includes("XAG") && !s.endsWith("-USD")) {
             heldSyms.add(s);
           }
         }
@@ -1537,7 +1543,7 @@
         ]);
         if (xauR.ok) {
           const d = await xauR.json();
-          const xau = state.fxTech.find(x => x.sym === "XAUUSD");
+          const xau = state.fxTech.find(x => x.sym === "GOLD" || x.sym === "XAUUSD");
           if (xau && d.price) {
             xau.price = +Number(d.price).toFixed(1);
             xau.sup = +(xau.price * 0.96).toFixed(1);
@@ -2641,10 +2647,16 @@
                       <div style="font-size:11px;font-weight:700;color:${x.chg>=0?'#10B981':'#EF4444'}">1M: ${x.chg>=0?'+':''}${x.chg}% ${isOpen ? '▲' : '▼'}</div>
                     </div>
                   </div>
-                  <!-- Concise 1M Expected Volatility Range (App 3 Cone 68%) -->
-                  <div style="margin-top:8px;padding:6px 9px;border-radius:8px;background:var(--bg-sub);display:flex;justify-content:space-between;align-items:center;font-size:11px">
-                    <span style="color:var(--text-muted)">${zh ? `1M 預測波幅 (68%, IV ${cone.ivPct}%)` : `1M Range (68%, IV ${cone.ivPct}%)`}</span>
-                    <strong style="color:#3B82F6">${cone.low68} — ${cone.high68}</strong>
+                  <!-- Concise 1M Expected Volatility Range (App 3 Cone 68%) + Est. Days to Target -->
+                  <div style="margin-top:8px;padding:6px 9px;border-radius:8px;background:var(--bg-sub);display:flex;flex-direction:column;gap:4px;font-size:11px">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                      <span style="color:var(--text-muted)">${zh ? `1M 預測波幅 (68%, IV ${cone.ivPct}%)` : `1M Range (68%, IV ${cone.ivPct}%)`}</span>
+                      <strong style="color:#3B82F6">${cone.low68} — ${cone.high68}</strong>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px">
+                      <span style="color:var(--text-muted)">${zh ? `預計到達目標價：約 ${cone.estDays} 日` : `Est. Time to Target: ~${cone.estDays}d`}</span>
+                      <span class="badge ${cone.isDayTrade ? 'badge-emerald' : 'badge-gold'}" style="font-size:9px;padding:1px 6px">${cone.isDayTrade ? (zh ? '⚡ Day Trade' : '⚡ Day Trade') : (zh ? '🔔 Swing · 設提醒' : '🔔 Swing Alert')}</span>
+                    </div>
                   </div>
                   ${isOpen ? `
                     <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-subtle);font-size:12px;display:flex;flex-direction:column;gap:6px" onclick="event.stopPropagation()">
@@ -3318,7 +3330,8 @@
                     <!-- 1M Expected Volatility Range (App 3 Probability Cone) -->
                     <div style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle)" onclick="event.stopPropagation()">
                       <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:6px">
-                        <span style="font-weight:700;color:var(--text-secondary)">${state.lang==='zh'?'預測高低波幅 (1M)':'1M Expected Range'}</span>
+                        <span style="font-weight:700;color:var(--text-secondary)">${state.lang==='zh'?`預測高低波幅 (1M) · 預計約 ${cone.estDays} 日到目標`:`1M Range · Est. ~${cone.estDays}d to TP`}</span>
+                        <span class="badge ${cone.isDayTrade ? 'badge-emerald' : 'badge-gold'}" style="font-size:9px;padding:1px 6px">${cone.isDayTrade ? '⚡ Day Trade' : (state.lang==='zh'?'🔔 Swing · 設提醒':'🔔 Swing Alert')}</span>
                         <span style="display:inline-flex;align-items:center;gap:4px">
                           <span style="color:var(--text-muted)">IV%</span>
                           <input type="number" step="0.5" class="num-input" style="width:62px;padding:2px 5px;font-size:11px;text-align:right" value="${cone.ivPct}" onchange="updateTechField('${x.sym}','iv',this.value)" />
