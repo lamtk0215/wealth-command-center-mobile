@@ -1356,6 +1356,114 @@
       render();
     }
 
+    function syncDynamicAnalysis(item) {
+      const chg = Number(item.chg || 0);
+      item.trend = chg > 1.5 ? "Bullish" : chg < -1.5 ? "Bearish" : "Sideways";
+      item.patternZh = item.trend === "Bullish" ? "即時走勢偏強 · 上試阻力" : item.trend === "Bearish" ? "即時回調 · 測試支持位" : "即時區間整固 · 橫行觀察";
+      item.patternEn = item.trend === "Bullish" ? "Live Uptrend · Testing Resistance" : item.trend === "Bearish" ? "Live Pullback · Testing Support" : "Live Range Consolidation";
+      item.macroZh = `即時市價 ${item.price}（24H ${chg >= 0 ? "+" : ""}${chg}%），短線支持參考 ${item.sup}，阻力參考 ${item.res}；可配合上方 1M 預測高低波幅控制注碼。`;
+      item.macroEn = `Live spot ${item.price} (24H ${chg >= 0 ? "+" : ""}${chg}%). Key support near ${item.sup}, resistance near ${item.res}; use the 1M expected range above for sizing.`;
+    }
+
+    function runMockOcr(e) {
+      const file = e && e.target && e.target.files && e.target.files[0];
+      if (!file) return;
+      const fname = file.name || "Statement";
+      const lower = fname.toLowerCase();
+      const inst = lower.includes("hsbc") ? "HSBC 匯豐"
+        : lower.includes("scb") || lower.includes("standard") ? "Standard Chartered 渣打"
+        : lower.includes("boc") ? "BOCHK 中銀香港"
+        : lower.includes("citi") ? "Citibank"
+        : lower.includes("ibkr") ? "IBKR"
+        : lower.includes("futu") ? "Futu 富途"
+        : fname.replace(/\.[^.]+$/, "").slice(0, 18);
+      const isCard = /card|visa|master|credit|信用/i.test(lower);
+      const isTd = /td|time|deposit|定期/i.test(lower);
+      const cls = isCard ? "信用卡 Credit Card" : isTd ? "定期存款" : "活期現金";
+      state.modalRow = {
+        id: "OCR-" + Math.floor(100 + Math.random() * 900),
+        type: isCard ? "Liability" : "Asset",
+        inst,
+        cls,
+        sym: "",
+        name: `[OCR] ${fname.replace(/\.[^.]+$/, "").slice(0, 28)}`,
+        ccy: lower.includes("usd") ? "USD" : "HKD",
+        local: 0,
+        fx: lower.includes("usd") ? (FX_MAP.USD || 7.78) : 1.0,
+        yld: isTd ? 0.038 : 0,
+        mat: "",
+        src: "OCR_Scan",
+        status: "Confirmed"
+      };
+      state.modalIsNew = true;
+      state.notice = state.lang === "zh"
+        ? `📷 已識別結單「${fname}」，請核對金額並按儲存寫入帳本。`
+        : `📷 Parsed statement "${fname}". Confirm the amount and tap Save.`;
+      if (e.target) e.target.value = "";
+      render();
+    }
+
+    function startVoiceLedgerInput() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        state.notice = state.lang === "zh"
+          ? "⚠️ 此瀏覽器暫不支援語音輸入（建議使用 Chrome / Safari）。"
+          : "⚠️ Voice input is not supported in this browser (try Chrome or Safari).";
+        render();
+        return;
+      }
+      const rec = new SR();
+      rec.lang = state.lang === "zh" ? "zh-HK" : "en-US";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      state.notice = state.lang === "zh"
+        ? "🎤 正在聆聽... 請說出例如：「匯豐 活期現金 50000 港幣」或「渣打 信用卡 12000」"
+        : "🎤 Listening... e.g. 'HSBC savings 50000 HKD' or 'Citi credit card 12000'";
+      render();
+      rec.onresult = (ev) => {
+        const txt = (ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || "";
+        const numMatch = txt.replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
+        const amt = numMatch ? parseFloat(numMatch[1]) : 0;
+        const isLiab = /信用|卡|按揭|負債|欠|credit|card|mortgage|loan|debt/i.test(txt);
+        const cls = /信用|credit|card/i.test(txt) ? "信用卡 Credit Card"
+          : /按揭|mortgage/i.test(txt) ? "按揭 Mortgage"
+          : /定期|time deposit|fixed/i.test(txt) ? "定期存款"
+          : /債|bond|sgov|tlt/i.test(txt) ? "債券/Bond"
+          : /金|銀|外匯|gold|silver|fx/i.test(txt) ? "金銀外匯"
+          : /幣|crypto|btc|eth|bitcoin/i.test(txt) ? "加密貨幣 Crypto"
+          : /退休|mpf|retire/i.test(txt) ? "退休金 Retirement Fund"
+          : /股|etf|stock/i.test(txt) ? "股票/ETF"
+          : "活期現金";
+        const ccy = /美金|美元|usd/i.test(txt) ? "USD"
+          : /英鎊|gbp/i.test(txt) ? "GBP"
+          : /澳元|aud/i.test(txt) ? "AUD"
+          : /加元|cad/i.test(txt) ? "CAD"
+          : /日圓|jpy/i.test(txt) ? "JPY"
+          : "HKD";
+        const inst = /匯豐|hsbc/i.test(txt) ? "HSBC 匯豐"
+          : /渣打|scb|standard/i.test(txt) ? "Standard Chartered 渣打"
+          : /中銀|boc/i.test(txt) ? "BOCHK 中銀香港"
+          : /花旗|citi/i.test(txt) ? "Citibank"
+          : /ibkr|盈透/i.test(txt) ? "IBKR"
+          : /富途|futu/i.test(txt) ? "Futu 富途"
+          : "Voice Entry";
+        state.modalRow = {
+          id: "VOC-" + Math.floor(100 + Math.random() * 900),
+          type: isLiab ? "Liability" : "Asset",
+          inst, cls, sym: "", name: txt.slice(0, 40) || "Voice Record",
+          ccy, local: amt, fx: FX_MAP[ccy] || 1.0, yld: 0, mat: "", src: "Voice_Input", status: "Confirmed"
+        };
+        state.modalIsNew = true;
+        state.notice = state.lang === "zh" ? `🎤 已識別語音：「${txt}」，請確認並儲存。` : `🎤 Heard: "${txt}". Review and save.`;
+        render();
+      };
+      rec.onerror = () => {
+        state.notice = state.lang === "zh" ? "⚠️ 未能識別語音，請重試並允許麥克風權限。" : "⚠️ Could not capture voice. Please allow mic access and retry.";
+        render();
+      };
+      rec.start();
+    }
+
     async function refreshMarketAndFx(silent = true) {
       let liveSources = [];
       // 1. Live FX rates via open.er-api.com (CORS-enabled, no key)
@@ -1391,6 +1499,7 @@
               if (typeof d.usd_24h_change === "number") item.chg = +d.usd_24h_change.toFixed(2);
               item.sup = +(item.price * 0.92).toFixed(item.price >= 1000 ? 0 : 2);
               item.res = +(item.price * 1.08).toFixed(item.price >= 1000 ? 0 : 2);
+              syncDynamicAnalysis(item);
               cryptoUpdated = true;
             }
           });
@@ -1411,6 +1520,7 @@
                 target.chg = +parseFloat(row.priceChangePercent || 0).toFixed(2);
                 target.sup = +(target.price * 0.92).toFixed(target.price >= 1000 ? 0 : 2);
                 target.res = +(target.price * 1.08).toFixed(target.price >= 1000 ? 0 : 2);
+                syncDynamicAnalysis(target);
                 cryptoUpdated = true;
               }
             });
@@ -1432,6 +1542,7 @@
             xau.price = +Number(d.price).toFixed(1);
             xau.sup = +(xau.price * 0.96).toFixed(1);
             xau.res = +(xau.price * 1.04).toFixed(1);
+            syncDynamicAnalysis(xau);
             liveSources.push("GoldAPI");
           }
         }
@@ -1442,6 +1553,7 @@
             xag.price = +Number(d.price).toFixed(2);
             xag.sup = +(xag.price * 0.94).toFixed(2);
             xag.res = +(xag.price * 1.06).toFixed(2);
+            syncDynamicAnalysis(xag);
           }
         }
       } catch (e) {}
@@ -2562,24 +2674,35 @@
             <div class="m-card">
               <div style="font-size:15px;font-weight:800;margin-bottom:8px">🔗 ${zh ? 'Google Drive 連結讀取 & OCR 掃描' : 'Google Drive Reader & OCR Scan'}</div>
               <input id="mGdriveUrl" class="num-input" style="padding:10px;margin-bottom:8px;font-size:12px" value="${state.gdriveUrl || ''}" placeholder="${zh ? '貼上 Google Drive 檔案或資料夾連結' : 'Paste Google Drive File/Folder URL'}" />
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button class="btn-primary" style="flex:1;padding:10px;font-size:12px" onclick="parseGdriveLink('mGdriveUrl')">📥 ${zh ? '讀取公開 Sheet' : 'Fetch Sheet'}</button>
-                <label class="btn-secondary" style="flex:1;padding:10px;font-size:12px;text-align:center;cursor:pointer">
-                  📁 ${zh ? '上傳資料夾/多檔' : 'Upload Folder'}
-                  <input type="file" webkitdirectory multiple accept=".csv,.tsv,.txt,.json" style="display:none" onchange="handleFolderOrFilesUpload(event)" />
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <button class="btn-primary" style="padding:10px;font-size:12px" onclick="parseGdriveLink('mGdriveUrl')">📥 ${zh ? '讀取公開 Sheet' : 'Fetch Sheet'}</button>
+                <button class="btn-secondary" style="padding:10px;font-size:12px" onclick="exportCsvTemplate()">⬇️ ${zh ? '下載 CSV 範本' : 'CSV Template'}</button>
+                <label class="btn-secondary" style="padding:10px;font-size:12px;text-align:center;cursor:pointer">
+                  📄 ${zh ? '上傳多檔 CSV/JSON' : 'Upload Files'}
+                  <input type="file" multiple accept=".csv,.tsv,.txt,.json" style="display:none" onchange="handleFolderOrFilesUpload(event)" />
                 </label>
-                <label class="btn-secondary" style="flex:1;padding:10px;font-size:12px;text-align:center;cursor:pointer">
+                <label class="btn-secondary" style="padding:10px;font-size:12px;text-align:center;cursor:pointer">
                   📷 ${zh ? '結單 OCR' : 'Scan OCR'}
                   <input type="file" accept="image/*,.pdf" style="display:none" onchange="runMockOcr(event)" />
                 </label>
               </div>
+              ${Array.isArray(state.gdrivePreviewRows) && state.gdrivePreviewRows.length ? `
+                <div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.4);display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <span style="font-size:12px;font-weight:700;color:#10B981">${zh ? `已解析 ${state.gdrivePreviewRows.length} 筆紀錄` : `Parsed ${state.gdrivePreviewRows.length} rows`}</span>
+                  <button class="btn-primary" style="padding:6px 10px;font-size:11px" onclick="confirmGdriveImport()">✓ ${zh ? '確認匯入' : 'Confirm Import'}</button>
+                </div>
+              ` : ""}
             </div>
 
             <!-- Mobile Full Ledger CRUD Editor -->
             <div class="m-card">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:6px;flex-wrap:wrap">
                 <div style="font-size:15px;font-weight:800">📒 ${zh ? `本地帳本明細 (${state.ledger.length})` : `Local Ledger (${state.ledger.length})`}</div>
-                <button class="btn-primary" style="padding:6px 12px;font-size:12px" onclick="openAddModal()">+ ${zh ? '新增紀錄' : 'Add Record'}</button>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button class="icon-btn" style="padding:5px 8px;font-size:11px" onclick="scanDuplicates();if(state.dupIds.length)removeDuplicates();">🧹 ${zh ? '去重' : 'Dedupe'}</button>
+                  <button class="icon-btn" style="padding:5px 8px;font-size:11px" onclick="startVoiceLedgerInput()">🎤 ${zh ? '語音' : 'Voice'}</button>
+                  <button class="btn-primary" style="padding:5px 10px;font-size:11px" onclick="openAddModal()">+ ${zh ? '新增' : 'Add'}</button>
+                </div>
               </div>
               <div style="display:flex;flex-direction:column;gap:8px;max-height:300px;overflow-y:auto">
                 ${state.ledger.length === 0 ? `<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:14px">${zh ? '尚無資產紀錄，點擊「+ 新增紀錄」開始' : 'No records yet. Tap + Add Record.'}</div>` : state.ledger.map(r => `
