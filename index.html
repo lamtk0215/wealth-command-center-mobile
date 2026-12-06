@@ -308,6 +308,39 @@
     .live-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #10B981; animation: pulseDot 1.8s infinite; }
     .offline-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #F59E0B; }
     .spin-anim { display: inline-block; animation: spinIcon 0.7s linear infinite; }
+    body.force-mobile .desktop-shell { display: none !important; }
+    body.force-mobile .mobile-shell {
+      display: block !important; max-width: 430px; margin: 0 auto; min-height: 100vh;
+      padding-bottom: 84px; border-left: 1px solid var(--border-subtle); border-right: 1px solid var(--border-subtle);
+      box-shadow: 0 0 36px rgba(15, 23, 42, 0.16);
+    }
+    body.force-mobile .m-topbar {
+      position: sticky; top: 0; z-index: 40; background: var(--bg-topbar); backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-subtle); padding: 10px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    body.force-mobile .m-content { padding: 14px 14px 20px 14px; display: flex; flex-direction: column; gap: 14px; }
+    body.force-mobile .m-hero { border-radius: 20px; padding: 20px 18px; background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%); color: #F8FAFC; }
+    body.force-mobile .m-card { border-radius: 18px; padding: 16px; background: var(--bg-card); border: 1px solid var(--border-subtle); }
+    body.force-mobile .m-bottom-nav {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; max-width: 430px; margin: 0 auto;
+      background: var(--bg-topbar); backdrop-filter: blur(16px); border-top: 1px solid var(--border-subtle);
+      padding: 6px 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    }
+    body.force-mobile .m-nav-btn { background: none; border: none; color: var(--text-muted); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px; border-radius: 12px; font-size: 10px; font-weight: 600; cursor: pointer; }
+    body.force-mobile .m-nav-btn.active { color: #3B82F6; background: rgba(59, 130, 246, 0.12); }
+    body.force-mobile .m-nav-icon { font-size: 18px; line-height: 1; }
+    body.force-mobile .m-slider { width: 100%; height: 28px; accent-color: #3B82F6; cursor: pointer; }
+    body.force-mobile .m-dps-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-top: 4px; }
+    body.force-mobile .m-dps-alert { background: rgba(239, 68, 68, 0.2); color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.5); }
+    body.force-mobile .m-dps-ok { background: rgba(16, 185, 129, 0.2); color: #6EE7B7; border: 1px solid rgba(16, 185, 129, 0.45); }
+    body.force-mobile .m-pill-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+    body.force-mobile .m-month-pill { flex: 0 0 auto; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--border-subtle); background: var(--bg-sub); color: var(--text-secondary); cursor: pointer; }
+    body.force-mobile .m-month-pill.active { background: #3B82F6; color: #FFF; border-color: #3B82F6; }
+    body.force-mobile .m-sheet-backdrop { position: fixed; inset: 0; z-index: 90; background: rgba(2, 6, 23, 0.65); display: flex; align-items: flex-end; justify-content: center; }
+    body.force-mobile .m-sheet { width: 100%; max-width: 430px; max-height: 85vh; overflow-y: auto; background: var(--bg-card); border-top-left-radius: 22px; border-top-right-radius: 22px; padding: 18px; border-top: 1px solid var(--border-subtle); }
+    body.force-desktop .mobile-shell { display: none !important; }
+    body.force-desktop .desktop-shell { display: block !important; }
   </style>
 </head>
 <body>
@@ -643,6 +676,13 @@
       if (meta) meta.setAttribute("content", state.theme === "light" ? "#F1F5F9" : "#0B0F19");
     }
     applyTheme();
+
+    function switchLayoutMode(target) {
+      document.body.classList.remove("force-mobile", "force-desktop");
+      if (target === "mobile") document.body.classList.add("force-mobile");
+      else if (target === "desktop") document.body.classList.add("force-desktop");
+      render();
+    }
 
     function toggleTheme() {
       state.theme = state.theme === "dark" ? "light" : "dark";
@@ -1767,6 +1807,7 @@
             <select class="icon-btn" style="padding:4px 6px;font-size:11px;font-weight:700" onchange="state.reportCcy=this.value;render()">
               ${REPORT_CCYS.map(c => `<option value="${c}" ${state.reportCcy === c ? 'selected' : ''}>${c}</option>`).join("")}
             </select>
+            <button class="icon-btn" style="padding:5px 7px;font-size:12px" onclick="switchLayoutMode('desktop')" title="${zh ? '切換至桌面版' : 'Switch to Desktop View'}">💻</button>
             <button class="icon-btn" style="padding:5px 7px;font-size:12px" onclick="toggleTheme()">${state.theme === 'dark' ? '☀️' : '🌙'}</button>
             <button class="icon-btn" style="padding:5px 7px;font-size:11px" onclick="state.lang=state.lang==='zh'?'en':'zh';render()">${zh ? 'EN' : '繁'}</button>
           </div>
@@ -2142,6 +2183,7 @@
               <select class="icon-btn" style="padding:5px 8px;font-weight:600;cursor:pointer" onchange="state.reportCcy=this.value;render()" title="${state.lang === 'zh' ? '預設報表貨幣' : 'Reporting Currency'}">
                 ${REPORT_CCYS.map(c => `<option value="${c}" ${state.reportCcy === c ? 'selected' : ''}>${c}</option>`).join("")}
               </select>
+              <button class="icon-btn" onclick="switchLayoutMode('mobile')" title="${state.lang === 'zh' ? '預覽手機版介面' : 'Preview Mobile View'}">📱</button>
               <button class="icon-btn" onclick="toggleTheme()" title="Light / Dark Mode">${state.theme === 'dark' ? '☀️ Light' : '🌙 Dark'}</button>
               <button class="icon-btn" onclick="state.lang=state.lang==='zh'?'en':'zh';render()">${state.lang === 'zh' ? 'EN' : '繁中'}</button>
               <button class="icon-btn" onclick="state.showChangePinModal=true;render()" title="${state.lang === 'zh' ? '更改密碼' : 'Change Password'}">🔑 ${state.lang === 'zh' ? '改密碼' : 'Change PIN'}</button>
