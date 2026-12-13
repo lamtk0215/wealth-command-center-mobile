@@ -11,6 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="財富指揮中心" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     :root {
       --bg-base: #0B0F19;
@@ -525,6 +526,16 @@
       scanPreviewRows: null,
       scanSource: "",
       scanBusy: false,
+      // Personal Google Drive E2EE Sync (appDataFolder, zero-knowledge AES-256-GCM)
+      gdriveClientId: (typeof localStorage !== "undefined" && localStorage.getItem("wcc_gdrive_client_id")) || "",
+      gdriveAccessToken: "",
+      gdrivePassphrase: "",
+      gdriveAutoSync: (typeof localStorage !== "undefined" && localStorage.getItem("wcc_gdrive_auto_sync") === "true") || false,
+      gdriveIncludeApiKey: false,
+      gdriveLastSyncAt: (typeof localStorage !== "undefined" && localStorage.getItem("wcc_gdrive_last_sync")) || null,
+      gdriveNewerAvailable: null,
+      gdrivePullPreview: null,
+      gdriveSyncBusy: false,
       // Cash Simulator state (strict <= 100% total)
       cashPool: 0,
       cashPoolCustom: false,
@@ -1065,10 +1076,65 @@
 
     function toStooqSymbol(ySym) {
       const s = String(ySym || "").trim().toLowerCase();
-      if (!s || s.includes("=") || s.includes("-usd")) return "";
-      if (s.endsWith(".hk")) return s;
+      // Only use Stooq for bare US symbols (never overwrite HKEX .hk with US-only Stooq)
+      if (!s || s.includes("=") || s.includes("-usd") || s.endsWith(".hk")) return "";
       if (/^[a-z][a-z0-9.\-]*$/.test(s)) return s + ".us";
       return "";
+    }
+
+    function readQuoteCache(sym) {
+      try {
+        const ySym = toYahooSymbol(sym);
+        const raw = localStorage.getItem("wcc_quote_cache_" + ySym);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return (parsed && Number(parsed.price) > 0) ? parsed : null;
+      } catch { return null; }
+    }
+
+    function writeQuoteCache(sym, data) {
+      try {
+        const ySym = toYahooSymbol(sym);
+        if (!ySym || !data || !(Number(data.price) > 0)) return;
+        localStorage.setItem("wcc_quote_cache_" + ySym, JSON.stringify({
+          price: data.price, ema20: data.ema20, atr: data.atr, rsi: data.rsi,
+          iv: data.iv, vol: data.vol, chg: data.chg, sup: data.sup, res: data.res,
+          high52w: data.high52w, sl: data.sl, tp: data.tp, trend: data.trend,
+          patternZh: data.patternZh, patternEn: data.patternEn,
+          macroZh: data.macroZh, macroEn: data.macroEn,
+          yahooSym: ySym,
+          fetchedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          ts: Date.now()
+        }));
+      } catch {}
+    }
+
+    function hydrateItemFromQuoteCache(item) {
+      const c = readQuoteCache(item.sym);
+      if (!c) return false;
+      item.price = c.price;
+      item.ema20 = c.ema20;
+      item.atr = c.atr;
+      item.rsi = c.rsi;
+      item.chg = c.chg;
+      item.sup = c.sup;
+      item.res = c.res;
+      item.high52w = c.high52w;
+      item.trend = c.trend;
+      if (!item.customIvEdited && c.iv) { item.iv = c.iv; item.vol = c.iv; }
+      if (!item.customSlEdited && c.sl) item.sl = c.sl;
+      if (!item.customTpEdited && c.tp) item.tp = c.tp;
+      if (!item.customEntryEdited && (!item.entry || item.entry <= 0)) {
+        const { unitCost } = getLedgerCostAndPrice(item.sym);
+        item.entry = unitCost || c.price;
+      }
+      if (c.patternZh) item.patternZh = c.patternZh;
+      if (c.patternEn) item.patternEn = c.patternEn;
+      if (c.macroZh) item.macroZh = c.macroZh;
+      if (c.macroEn) item.macroEn = c.macroEn;
+      item.dataSource = "Cached";
+      item.quoteTime = c.fetchedAt || "";
+      return true;
     }
 
     function getLedgerCostAndPrice(sym) {
@@ -1183,7 +1249,7 @@
       const yahooEndpoints = [
         `https://api.allorigins.win/raw?url=${encodeURIComponent(yUrl1)}`,
         `https://corsproxy.io/?${encodeURIComponent(yUrl2)}`,
-        `https://corsproxy.io/?${encodeURIComponent(yUrl1)}`
+        `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(yUrl1)}`
       ];
       let success = false;
       let usedSource = "Live Quote";
@@ -1210,37 +1276,46 @@
         item.patternEn = m.trend === "Bullish" ? `Live 3M OHLCV · Above EMA20 (${m.ema20})` : m.trend === "Bearish" ? `Live 3M OHLCV · Below EMA20 (${m.ema20})` : `Live 3M OHLCV · Range (ATR ${m.atr})`;
         item.macroZh = `即時行情 (${ySym})：現價 ${m.price}，EMA20=${m.ema20}，ATR(14)=${m.atr}，RSI(14)=${m.rsi}。量化止蝕 ${m.sl}，目標阻力 ${m.tp}。`;
         item.macroEn = `Live (${ySym}): Price ${m.price}, EMA20=${m.ema20}, ATR(14)=${m.atr}, RSI(14)=${m.rsi}. Quant SL ${m.sl}, TP ${m.tp}.`;
+        writeQuoteCache(item.sym, item);
       };
 
-      for (const ep of yahooEndpoints) {
-        try {
-          const resp = await fetch(ep);
-          if (!resp.ok) continue;
-          const data = await resp.json();
-          const result = data?.chart?.result?.[0];
-          const meta = result?.meta || {};
-          const q = result?.indicators?.quote?.[0];
-          const closes = [], highs = [], lows = [];
-          if (q && Array.isArray(q.close)) {
-            for (let i = 0; i < q.close.length; i++) {
-              if (q.close[i] !== null && isFinite(q.close[i]) && q.close[i] > 0) {
-                closes.push(q.close[i]);
-                highs.push(q.high?.[i] > 0 ? q.high[i] : q.close[i]);
-                lows.push(q.low?.[i] > 0 ? q.low[i] : q.close[i]);
+      const tryYahooRound = async () => {
+        for (const ep of yahooEndpoints) {
+          try {
+            const resp = await fetch(ep);
+            if (!resp.ok) continue;
+            const data = await resp.json();
+            const result = data?.chart?.result?.[0];
+            const meta = result?.meta || {};
+            const q = result?.indicators?.quote?.[0];
+            const closes = [], highs = [], lows = [];
+            if (q && Array.isArray(q.close)) {
+              for (let i = 0; i < q.close.length; i++) {
+                if (q.close[i] !== null && isFinite(q.close[i]) && q.close[i] > 0) {
+                  closes.push(q.close[i]);
+                  highs.push(q.high?.[i] > 0 ? q.high[i] : q.close[i]);
+                  lows.push(q.low?.[i] > 0 ? q.low[i] : q.close[i]);
+                }
               }
             }
-          }
-          const spotPx = Number(meta.regularMarketPrice ?? meta.previousClose ?? meta.chartPreviousClose ?? closes[closes.length - 1]);
-          if (closes.length >= 5 && Number.isFinite(spotPx) && spotPx > 0) {
-            applyCandles(closes, highs, lows, meta.fiftyTwoWeekHigh, spotPx, usedSource);
-            success = true;
-            break;
-          } else if (Number.isFinite(spotPx) && spotPx > 0) {
-            applyCandles([spotPx, spotPx, spotPx, spotPx, spotPx], [spotPx], [spotPx], meta.fiftyTwoWeekHigh, spotPx, usedSource);
-            success = true;
-            break;
-          }
-        } catch (e) { /* try next proxy */ }
+            const spotPx = Number(meta.regularMarketPrice ?? meta.previousClose ?? meta.chartPreviousClose ?? closes[closes.length - 1]);
+            if (closes.length >= 5 && Number.isFinite(spotPx) && spotPx > 0) {
+              applyCandles(closes, highs, lows, meta.fiftyTwoWeekHigh, spotPx, usedSource);
+              return true;
+            } else if (Number.isFinite(spotPx) && spotPx > 0) {
+              applyCandles([spotPx, spotPx, spotPx, spotPx, spotPx], [spotPx], [spotPx], meta.fiftyTwoWeekHigh, spotPx, usedSource);
+              return true;
+            }
+          } catch (e) { /* try next proxy */ }
+        }
+        return false;
+      };
+
+      success = await tryYahooRound();
+      // Auto-retry once after 600ms if first round timed out / throttled
+      if (!success) {
+        await new Promise(r => setTimeout(r, 600));
+        success = await tryYahooRound();
       }
 
       // Fallback #3: Stooq Daily CSV (great for US & HK tickers when Yahoo is rate-limited)
@@ -1281,16 +1356,23 @@
       }
 
       if (!success) {
-        const { unitCost, marketPrice } = getLedgerCostAndPrice(item.sym);
-        const fallbackPx = marketPrice || unitCost;
-        if (fallbackPx && fallbackPx > 0) {
-          item.price = fallbackPx;
-          if (!item.customEntryEdited) item.entry = unitCost || fallbackPx;
-          item.dataSource = "Ledger Price";
-        } else {
-          item.dataSource = (item.price && item.price > 0) ? "Cached" : "Unavailable";
+        // Never overwrite a valid price with 0: prefer last-known localStorage quote cache -> existing valid price -> ledger price
+        if (!hydrateItemFromQuoteCache(item)) {
+          if (item.price && item.price > 0) {
+            item.dataSource = "Cached";
+          } else {
+            const { unitCost, marketPrice } = getLedgerCostAndPrice(item.sym);
+            const fallbackPx = marketPrice || unitCost;
+            if (fallbackPx && fallbackPx > 0) {
+              item.price = fallbackPx;
+              if (!item.customEntryEdited) item.entry = unitCost || fallbackPx;
+              item.dataSource = "Ledger Price";
+              item.quoteTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            } else {
+              item.dataSource = "Unavailable";
+            }
+          }
         }
-        item.quoteTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       }
       _techFetchingSyms.delete(key);
       return success;
@@ -1560,6 +1642,7 @@ Return ONLY valid JSON:
             macroZh: "系統將自動向公開行情介面抓取 3 個月日線並計算 EMA20 / RSI(14) / ATR 止蝕止賺。",
             macroEn: "Fetching 3-month daily OHLCV to compute EMA20, RSI(14), ATR & SL/TP."
           };
+          hydrateItemFromQuoteCache(item);
           bucket.push(item);
           enqueueTechFetch(item, false);
         } else {
@@ -1600,6 +1683,7 @@ Return ONLY valid JSON:
             macroZh: "已從帳本持倉自動帶入，正抓取 3 個月真實日線計算 EMA20、RSI(14) 與 ATR 止蝕／止賺。",
             macroEn: "Loaded from your ledger. Fetching real 3M OHLCV for EMA20, RSI(14), ATR & SL/TP."
           };
+          hydrateItemFromQuoteCache(item);
           state.tech.push(item);
           enqueueTechFetch(item, false);
         }
@@ -2701,6 +2785,9 @@ Return ONLY valid JSON:
             iv: bufToB64(iv),
             ct: bufToB64(ct)
           }));
+          if (state.gdriveAutoSync && state.gdriveAccessToken && state.gdrivePassphrase) {
+            scheduleAutoGdrivePush();
+          }
         } catch (e) { /* ignore storage quota errors */ }
       });
       return _saveChain;
@@ -2743,6 +2830,339 @@ Return ONLY valid JSON:
       state.ledger = [];
       state.authed = false;
     });
+
+    // ---------- Personal Google Drive Zero-Knowledge E2EE Sync (appDataFolder) ----------
+    const GDRIVE_SYNC_FILENAME = "wcc_vault_encrypted.json";
+    let _autoSyncTimer = null;
+
+    function scheduleAutoGdrivePush() {
+      if (_autoSyncTimer) clearTimeout(_autoSyncTimer);
+      _autoSyncTimer = setTimeout(() => {
+        if (state.gdriveAutoSync && state.gdriveAccessToken && state.gdrivePassphrase && !state.gdriveSyncBusy) {
+          pushEncryptedGdriveSync(true);
+        }
+      }, 2200);
+    }
+
+    function saveGdriveClientId(inputId) {
+      const el = document.getElementById(inputId);
+      const cid = (el ? el.value : "").trim();
+      state.gdriveClientId = cid;
+      try {
+        if (cid) localStorage.setItem("wcc_gdrive_client_id", cid);
+        else localStorage.removeItem("wcc_gdrive_client_id");
+      } catch {}
+      state.notice = state.lang === "zh"
+        ? (cid ? "✓ 已儲存 Google OAuth Client ID 至本機。" : "✓ 已清除 Google OAuth Client ID。")
+        : (cid ? "✓ Saved Google OAuth Client ID locally." : "✓ Cleared Google OAuth Client ID.");
+      render();
+    }
+
+    function toggleGdriveAutoSync(checked) {
+      state.gdriveAutoSync = !!checked;
+      try { localStorage.setItem("wcc_gdrive_auto_sync", state.gdriveAutoSync ? "true" : "false"); } catch {}
+      render();
+    }
+
+    async function encryptCloudVault(passphrase, payloadObj) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveAesKey(passphrase, salt);
+      const ct = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        new TextEncoder().encode(JSON.stringify(payloadObj))
+      );
+      return {
+        version: 2,
+        app: "Wealth Command Centre",
+        enc: "AES-256-GCM",
+        salt: bufToB64(salt),
+        iv: bufToB64(iv),
+        ciphertext: bufToB64(ct),
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    async function decryptCloudVault(passphrase, encObj) {
+      if (!encObj || !encObj.salt || !encObj.iv || !encObj.ciphertext) {
+        throw new Error(state.lang === "zh" ? "雲端檔案格式無效" : "Invalid encrypted cloud file format");
+      }
+      const salt = b64ToBuf(encObj.salt);
+      const iv = b64ToBuf(encObj.iv);
+      const ct = b64ToBuf(encObj.ciphertext);
+      const key = await deriveAesKey(passphrase, salt);
+      const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+      return JSON.parse(new TextDecoder().decode(plainBuf));
+    }
+
+    function collectLocalSyncPayload() {
+      const vaults = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("wcc_vault_")) vaults[k] = localStorage.getItem(k);
+      }
+      const registry = getRegisteredUsers();
+      return {
+        exportedAt: new Date().toISOString(),
+        activeProfile: state.username || "",
+        activeLedgerCount: (state.ledger || []).length,
+        profileCount: Math.max(Object.keys(registry).length, Object.keys(vaults).length, state.authed ? 1 : 0),
+        registry,
+        vaults,
+        activeSnapshot: {
+          ledger: state.ledger || [],
+          cashPool: state.cashPool || 0,
+          simAssets: state.simAssets || [],
+          excludedTechSymbols: state.excludedTechSymbols || [],
+          customTechWatchlist: state.customTechWatchlist || [],
+          reportCcy: state.reportCcy || "HKD",
+          fxRates: { ...FX_MAP },
+          geminiApiKey: state.gdriveIncludeApiKey ? (state.geminiApiKey || "") : ""
+        }
+      };
+    }
+
+    async function findGdriveSyncFile(token) {
+      const q = encodeURIComponent(`name='${GDRIVE_SYNC_FILENAME}' and trashed=false`);
+      const resp = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,name,modifiedTime)`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!resp.ok) throw new Error(`Google Drive API HTTP ${resp.status}`);
+      const data = await resp.json();
+      return (data.files && data.files[0]) || null;
+    }
+
+    function connectGoogleDriveOAuth() {
+      const cid = (state.gdriveClientId || "").trim();
+      if (!cid) {
+        state.notice = state.lang === "zh"
+          ? "⚠️ 請先貼上並儲存您的 Google OAuth Client ID（見下方摺疊設定教學）。"
+          : "⚠️ Please paste and save your Google OAuth Client ID first (see setup guide below).";
+        render();
+        return;
+      }
+      if (!window.google || !google.accounts || !google.accounts.oauth2) {
+        state.notice = state.lang === "zh"
+          ? "⚠️ Google Identity Services 尚未載入完成（離線或被廣告攔截器阻擋），請檢查網絡後重試。"
+          : "⚠️ Google Identity Services script not loaded yet. Check network/ad-blocker and retry.";
+        render();
+        return;
+      }
+      const client = google.accounts.oauth2.initTokenClient({
+        client_id: cid,
+        scope: "https://www.googleapis.com/auth/drive.appdata",
+        callback: async (tokenResp) => {
+          if (tokenResp.error) {
+            state.notice = (state.lang === "zh" ? "✗ Google 授權失敗：" : "✗ Google OAuth failed: ") + tokenResp.error;
+            render();
+            return;
+          }
+          state.gdriveAccessToken = tokenResp.access_token;
+          state.notice = state.lang === "zh"
+            ? "✓ 已安全連結 Google Drive（僅授權 appDataFolder 隱藏空間）。"
+            : "✓ Connected to Google Drive (appDataFolder scope only).";
+          render();
+          // Check if cloud backup is newer than local
+          try {
+            const f = await findGdriveSyncFile(state.gdriveAccessToken);
+            if (f && f.modifiedTime) {
+              const cloudMs = new Date(f.modifiedTime).getTime();
+              const localMs = state.gdriveLastSyncAt ? new Date(state.gdriveLastSyncAt).getTime() : 0;
+              if (cloudMs > localMs + 3000) {
+                state.gdriveNewerAvailable = { fileId: f.id, modifiedTime: f.modifiedTime };
+                render();
+              }
+            }
+          } catch {}
+        }
+      });
+      client.requestAccessToken({ prompt: state.gdriveAccessToken ? "" : "consent" });
+    }
+
+    async function pushEncryptedGdriveSync(silent = false) {
+      if (!state.gdriveAccessToken) {
+        if (!silent) { state.notice = state.lang === "zh" ? "⚠️ 請先按「連結 Google Drive」完成授權。" : "⚠️ Please click 'Connect Google Drive' first."; render(); }
+        return;
+      }
+      const pass = (state.gdrivePassphrase || "").trim();
+      if (pass.length < 4) {
+        if (!silent) { state.notice = state.lang === "zh" ? "⚠️ 請輸入至少 4 位元的「私人同步加密密碼（Sync Passphrase）」。" : "⚠️ Enter a Sync Passphrase (min 4 chars) before encrypting & pushing."; render(); }
+        return;
+      }
+      state.gdriveSyncBusy = true;
+      if (!silent) render();
+      try {
+        await saveVaultData();
+        const payload = collectLocalSyncPayload();
+        const encrypted = await encryptCloudVault(pass, payload);
+        const existing = await findGdriveSyncFile(state.gdriveAccessToken);
+        const boundary = "wcc_e2ee_boundary_" + Date.now();
+        const meta = existing ? { name: GDRIVE_SYNC_FILENAME } : { name: GDRIVE_SYNC_FILENAME, parents: ["appDataFolder"] };
+        const multipartBody =
+          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +
+          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(encrypted)}\r\n` +
+          `--${boundary}--`;
+        const url = existing
+          ? `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart`
+          : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`;
+        const resp = await fetch(url, {
+          method: existing ? "PATCH" : "POST",
+          headers: {
+            Authorization: `Bearer ${state.gdriveAccessToken}`,
+            "Content-Type": `multipart/related; boundary=${boundary}`
+          },
+          body: multipartBody
+        });
+        if (!resp.ok) throw new Error(`Upload HTTP ${resp.status}`);
+        state.gdriveLastSyncAt = encrypted.updatedAt;
+        state.gdriveNewerAvailable = null;
+        try { localStorage.setItem("wcc_gdrive_last_sync", encrypted.updatedAt); } catch {}
+        if (!silent) {
+          state.notice = state.lang === "zh"
+            ? `☁️ 已以 AES-256-GCM 加密上傳至 Google Drive（${payload.profileCount} 個 Profile、${payload.activeLedgerCount} 筆紀錄）。`
+            : `☁️ Encrypted (AES-256-GCM) & pushed to Google Drive (${payload.profileCount} profile(s), ${payload.activeLedgerCount} records).`;
+        }
+      } catch (err) {
+        if (!silent) state.notice = (state.lang === "zh" ? "✗ 雲端加密上傳失敗：" : "✗ Cloud push failed: ") + (err.message || err);
+      } finally {
+        state.gdriveSyncBusy = false;
+        render();
+      }
+    }
+
+    async function pullEncryptedGdriveSync() {
+      if (!state.gdriveAccessToken) {
+        state.notice = state.lang === "zh" ? "⚠️ 請先按「連結 Google Drive」完成授權。" : "⚠️ Please connect Google Drive first.";
+        render();
+        return;
+      }
+      const pass = (state.gdrivePassphrase || "").trim();
+      if (pass.length < 4) {
+        state.notice = state.lang === "zh" ? "⚠️ 請輸入您的「私人同步加密密碼（Sync Passphrase）」以解密雲端備份。" : "⚠️ Enter your Sync Passphrase to decrypt the cloud backup.";
+        render();
+        return;
+      }
+      state.gdriveSyncBusy = true;
+      render();
+      try {
+        const existing = await findGdriveSyncFile(state.gdriveAccessToken);
+        if (!existing) throw new Error(state.lang === "zh" ? "雲端尚未建立加密備份檔 (wcc_vault_encrypted.json)" : "No encrypted cloud backup found yet");
+        const resp = await fetch(`https://www.googleapis.com/drive/v3/files/${existing.id}?alt=media`, {
+          headers: { Authorization: `Bearer ${state.gdriveAccessToken}` }
+        });
+        if (!resp.ok) throw new Error(`Download HTTP ${resp.status}`);
+        const encObj = await resp.json();
+        const decrypted = await decryptCloudVault(pass, encObj);
+        state.gdrivePullPreview = {
+          updatedAt: encObj.updatedAt || existing.modifiedTime || decrypted.exportedAt,
+          profileCount: decrypted.profileCount || Object.keys(decrypted.vaults || {}).length || 1,
+          recordCount: decrypted.activeLedgerCount ?? (decrypted.activeSnapshot?.ledger?.length || 0),
+          activeProfile: decrypted.activeProfile || "",
+          payload: decrypted
+        };
+        state.gdriveNewerAvailable = null;
+      } catch (err) {
+        const msg = err.name === "OperationError"
+          ? (state.lang === "zh" ? "解密失敗：同步加密密碼不正確" : "Decryption failed: incorrect Sync Passphrase")
+          : (err.message || String(err));
+        state.notice = (state.lang === "zh" ? "✗ 雲端下載／解密失敗：" : "✗ Cloud pull/decrypt failed: ") + msg;
+      } finally {
+        state.gdriveSyncBusy = false;
+        render();
+      }
+    }
+
+    async function confirmGdrivePullRestore() {
+      const prev = state.gdrivePullPreview;
+      if (!prev || !prev.payload) return;
+      const p = prev.payload;
+      try {
+        if (p.registry && typeof p.registry === "object") saveRegisteredUsers(p.registry);
+        if (p.vaults && typeof p.vaults === "object") {
+          Object.entries(p.vaults).forEach(([k, v]) => {
+            if (k.startsWith("wcc_vault_") && typeof v === "string") localStorage.setItem(k, v);
+          });
+        }
+        const snap = p.activeSnapshot;
+        if (snap && Array.isArray(snap.ledger)) {
+          state.ledger = snap.ledger;
+          state.cashPool = typeof snap.cashPool === "number" ? snap.cashPool : 0;
+          if (Array.isArray(snap.simAssets)) state.simAssets = snap.simAssets;
+          if (Array.isArray(snap.excludedTechSymbols)) state.excludedTechSymbols = snap.excludedTechSymbols;
+          if (Array.isArray(snap.customTechWatchlist)) state.customTechWatchlist = snap.customTechWatchlist;
+          if (snap.reportCcy && REPORT_CCYS.includes(snap.reportCcy)) state.reportCcy = snap.reportCcy;
+          if (snap.fxRates && typeof snap.fxRates === "object") Object.assign(FX_MAP, snap.fxRates);
+          if (snap.geminiApiKey) state.geminiApiKey = snap.geminiApiKey;
+          state.isDemo = false;
+          await saveVaultData();
+        }
+        state.gdriveLastSyncAt = prev.updatedAt || new Date().toISOString();
+        try { localStorage.setItem("wcc_gdrive_last_sync", state.gdriveLastSyncAt); } catch {}
+        state.gdrivePullPreview = null;
+        state.notice = state.lang === "zh"
+          ? `✓ 已從 Google Drive 解密並還原 ${prev.profileCount} 個 Profile（${prev.recordCount} 筆紀錄），畫面已即時刷新。`
+          : `✓ Decrypted & restored ${prev.profileCount} profile(s) (${prev.recordCount} records) from Google Drive.`;
+      } catch (err) {
+        state.notice = (state.lang === "zh" ? "✗ 還原失敗：" : "✗ Restore failed: ") + (err.message || err);
+      }
+      render();
+    }
+
+    function renderGdriveE2eeCard(isMobile = false) {
+      const zh = state.lang === "zh";
+      const connected = Boolean(state.gdriveAccessToken);
+      const cidInputId = isMobile ? "mGdriveCid" : "dGdriveCid";
+      return `
+        <div class="${isMobile ? 'm-card' : 'card'}" style="${isMobile ? '' : 'margin-top:16px'}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <div style="font-size:${isMobile ? '14px' : '14px'};font-weight:800">☁️ ${zh ? '個人 Google Drive 私人加密同步（跨裝置互通）' : 'Personal Google Drive E2EE Sync'}</div>
+            <span class="badge ${connected ? 'badge-emerald' : 'badge-blue'}" style="font-size:10px">${connected ? (zh ? '● 已授權 appDataFolder' : '● Connected') : 'AES-256-GCM'}</span>
+          </div>
+          <p style="font-size:11px;color:var(--text-muted);line-height:1.55;margin-bottom:10px">
+            ${zh
+              ? '零知識端對端加密：所有 Profile、帳本與追蹤清單於瀏覽器先以 PBKDF2 + AES-256-GCM 加密成密文，再寫入您個人 Google Drive 的隱藏空間（appDataFolder），無密碼任何人都無法解密。'
+              : 'Zero-Knowledge E2EE: All profiles, ledger & watchlists are encrypted locally (PBKDF2 + AES-256-GCM) before syncing to your private Google Drive appDataFolder.'}
+          </p>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <input id="${cidInputId}" class="num-input" style="flex:1;min-width:160px;font-size:11px;padding:7px 9px" value="${state.gdriveClientId || ''}" placeholder="${zh ? '貼上 Google OAuth Client ID (*.apps.googleusercontent.com)' : 'Paste Google OAuth Client ID'}" />
+              <button class="btn-secondary" style="font-size:11px;padding:7px 10px" onclick="saveGdriveClientId('${cidInputId}')">${zh ? '儲存 ID' : 'Save ID'}</button>
+              <button class="btn-primary" style="font-size:11px;padding:7px 12px" onclick="connectGoogleDriveOAuth()">${connected ? (zh ? '🔄 重新授權' : 'Reconnect') : (zh ? '🔗 連結 Google Drive' : 'Connect Google Drive')}</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <input type="password" class="num-input" style="flex:1;min-width:160px;font-size:12px;padding:7px 9px" value="${state.gdrivePassphrase || ''}" placeholder="${zh ? '私人同步加密密碼 (Sync Passphrase，僅存於記憶體)' : 'Sync Passphrase (memory-only)'}" oninput="state.gdrivePassphrase=this.value" />
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:var(--text-secondary)">
+              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+                <input type="checkbox" ${state.gdriveAutoSync ? 'checked' : ''} onchange="toggleGdriveAutoSync(this.checked)" />
+                <span>${zh ? '開啟自動雲端同步 (Auto-Sync)' : 'Enable Auto-Sync'}</span>
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+                <input type="checkbox" ${state.gdriveIncludeApiKey ? 'checked' : ''} onchange="state.gdriveIncludeApiKey=this.checked;render()" />
+                <span>${zh ? '同步時一併加密包含 Gemini API Key' : 'Include Gemini API Key in encrypted sync'}</span>
+              </label>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+            <button class="btn-primary" style="padding:9px;font-size:12px" ${state.gdriveSyncBusy ? 'disabled' : ''} onclick="pushEncryptedGdriveSync(false)">⬆️ ${state.gdriveSyncBusy ? '...' : (zh ? '加密並上傳 (Push)' : 'Encrypt & Push')}</button>
+            <button class="btn-secondary" style="padding:9px;font-size:12px" ${state.gdriveSyncBusy ? 'disabled' : ''} onclick="pullEncryptedGdriveSync()">⬇️ ${state.gdriveSyncBusy ? '...' : (zh ? '下載並解密 (Pull)' : 'Pull & Decrypt')}</button>
+          </div>
+          <div style="font-size:10px;color:var(--text-muted);margin-bottom:8px">
+            ${zh ? '上次雲端同步：' : 'Last Cloud Sync: '}<b>${state.gdriveLastSyncAt ? new Date(state.gdriveLastSyncAt).toLocaleString() : (zh ? '尚未同步' : 'Never')}</b>
+          </div>
+          <details style="font-size:11px;color:var(--text-muted);background:var(--bg-sub);padding:8px 10px;border-radius:8px;border:1px solid var(--border-subtle)">
+            <summary style="cursor:pointer;font-weight:700;color:var(--text-secondary)">📖 ${zh ? '如何取得免費 Google OAuth Client ID（30 秒設定教學）' : 'How to get a free Google OAuth Client ID'}</summary>
+            <ol style="margin:6px 0 0 16px;line-height:1.6">
+              <li>前往 Google Cloud Console → 建立專案並啟用 <b>Google Drive API</b>。</li>
+              <li>於 OAuth 同意畫面加入您自己的 Gmail 為測試用戶。</li>
+              <li>憑證 → 建立 <b>OAuth 用戶端 ID（網頁應用程式）</b>，於「已授權的 JavaScript 來源」填入 <code>https://lamtk0215.github.io</code>。</li>
+              <li>複製 Client ID 貼到上方欄位即可於 Laptop 與手機雙向加密同步。</li>
+            </ol>
+          </details>
+        </div>
+      `;
+    }
 
     // ---------- Backup, Restore & Reset ----------
     function exportJsonBackup() {
@@ -3879,6 +4299,16 @@ Return ONLY valid JSON:
             </div>
           ` : ""}
 
+          ${state.gdriveNewerAvailable ? `
+            <div style="padding:10px 12px;border-radius:12px;background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.45);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="font-size:11px;font-weight:700;color:#3B82F6">☁️ ${zh ? '偵測到較新雲端加密備份，是否立即同步？' : 'Newer encrypted cloud backup detected. Sync now?'}</span>
+              <div style="display:flex;gap:6px">
+                <button class="btn-primary" style="padding:5px 10px;font-size:11px" onclick="pullEncryptedGdriveSync()">${zh ? '立即下載並解密' : 'Pull & Decrypt'}</button>
+                <button class="icon-btn" style="padding:4px 7px;font-size:11px" onclick="state.gdriveNewerAvailable=null;render()">✕</button>
+              </div>
+            </div>
+          ` : ""}
+
           ${state.notice ? `
             <div style="padding:10px 12px;border-radius:12px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.45);color:#10B981;font-size:12px;font-weight:600;display:flex;justify-content:space-between;align-items:center">
               <span>${state.notice}</span>
@@ -4252,6 +4682,9 @@ Return ONLY valid JSON:
                 <button class="icon-btn danger" style="width:100%;padding:10px;font-weight:700" onclick="handleSignOut()">${t.signOut}</button>
               </div>
             </div>
+
+            <!-- Mobile Personal Google Drive E2EE Sync -->
+            ${renderGdriveE2eeCard(true)}
           ` : ""}
         </div>
 
@@ -4388,6 +4821,16 @@ Return ONLY valid JSON:
               <div style="display:flex;align-items:center;gap:8px">
                 <button class="btn-primary" style="font-size:11px;padding:5px 10px" onclick="exportJsonBackup()">${state.lang === 'zh' ? '立即匯出備份' : 'Export Backup'}</button>
                 <button onclick="state.backupReminderDismissed=true;render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:14px">✕</button>
+              </div>
+            </div>
+          ` : ""}
+
+          ${state.gdriveNewerAvailable ? `
+            <div style="padding:10px 12px;border-radius:12px;background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.45);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="font-size:11px;font-weight:700;color:#3B82F6">☁️ ${zh ? '偵測到較新雲端加密備份，是否立即同步？' : 'Newer encrypted cloud backup detected. Sync now?'}</span>
+              <div style="display:flex;gap:6px">
+                <button class="btn-primary" style="padding:5px 10px;font-size:11px" onclick="pullEncryptedGdriveSync()">${zh ? '立即下載並解密' : 'Pull & Decrypt'}</button>
+                <button class="icon-btn" style="padding:4px 7px;font-size:11px" onclick="state.gdriveNewerAvailable=null;render()">✕</button>
               </div>
             </div>
           ` : ""}
@@ -5025,7 +5468,9 @@ Return ONLY valid JSON:
                     ⬆️ ${state.lang === 'zh' ? '匯入備份還原 (Import JSON)' : 'Import JSON Backup'}
                     <input type="file" accept=".json,application/json" style="display:none" onchange="importJsonBackup(event)" />
                   </label>
+                  <button class="btn-secondary" onclick="exportLatestLedgerCsv()">📄 ${state.lang === 'zh' ? '下載最新 CSV (21欄)' : 'Export Latest CSV'}</button>
                 </div>
+                ${renderGdriveE2eeCard(false)}
               </div>
 
               <div class="card">
@@ -5060,6 +5505,26 @@ Return ONLY valid JSON:
           ` : ""}
         </main>
         </div>
+
+        ${state.gdrivePullPreview ? `
+          <div class="modal-backdrop">
+            <div class="modal-box" style="max-width:460px">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+                <h3 style="font-size:15px;font-weight:800">☁️ ${state.lang==='zh'?'確認還原雲端加密備份':'Confirm Cloud Backup Restore'}</h3>
+                <button type="button" onclick="state.gdrivePullPreview=null;render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
+              </div>
+              <div style="padding:12px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle);font-size:12px;display:flex;flex-direction:column;gap:6px;margin-bottom:14px">
+                <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">${state.lang==='zh'?'雲端更新時間':'Cloud Updated'}</span><b>${new Date(state.gdrivePullPreview.updatedAt).toLocaleString()}</b></div>
+                <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">${state.lang==='zh'?'包含 Profile 數量':'Profiles'}</span><b>${state.gdrivePullPreview.profileCount}</b></div>
+                <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">${state.lang==='zh'?'資產／負債紀錄筆數':'Ledger Records'}</span><b>${state.gdrivePullPreview.recordCount}</b></div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px">
+                <button type="button" class="btn-secondary" onclick="state.gdrivePullPreview=null;render()">${state.lang==='zh'?'取消':'Cancel'}</button>
+                <button type="button" class="btn-primary" onclick="confirmGdrivePullRestore()">✓ ${state.lang==='zh'?'確認還原至本機並刷新':'Confirm Restore'}</button>
+              </div>
+            </div>
+          </div>
+        ` : ""}
 
         ${Array.isArray(state.scanPreviewRows) && state.scanPreviewRows.length ? (() => {
           const hasTransferAlert = state.scanPreviewRows.some(r => r.transferFlag) || (() => {
