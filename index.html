@@ -537,13 +537,16 @@
       selectedMonthIdx: 0,
       gdriveUrl: "",
       gdrivePreviewRows: null,
-      // Modal state for Edit / Add / Change PIN / FIRE
+      // Modal state for Edit / Add / Change PIN / FIRE / Screenshot Scanner
       modalRow: null,
       modalIsNew: false,
       showChangePinModal: false,
       showFireModal: false,
       showMobileFireDrawer: false,
       showCashFlowModal: false,
+      geminiApiKey: (typeof localStorage !== "undefined" && localStorage.getItem("wcc_gemini_key_v1")) || "",
+      scanPreviewRows: null,
+      scanBusy: false,
       // Cash Simulator state (strict <= 100% total)
       cashPool: 0,
       cashPoolCustom: false,
@@ -2039,6 +2042,215 @@
       render();
     }
 
+    function saveGeminiApiKey(inputId) {
+      const el = document.getElementById(inputId);
+      const key = (el ? el.value : "").trim();
+      state.geminiApiKey = key;
+      try {
+        if (key) localStorage.setItem("wcc_gemini_key_v1", key);
+        else localStorage.removeItem("wcc_gemini_key_v1");
+      } catch (e) {}
+      saveVaultData();
+      state.notice = state.lang === "zh"
+        ? (key ? "✓ 已於本機儲存 Gemini API Key（僅供截圖辨識，絕不傳送至第三方伺服器）。" : "✓ 已清除本機 Gemini API Key。")
+        : (key ? "✓ Saved Gemini API Key locally (used only for direct Gemini Vision calls)." : "✓ Cleared local Gemini API Key.");
+      render();
+    }
+
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => {
+          const res = String(r.result || "");
+          const idx = res.indexOf(",");
+          resolve({ mimeType: file.type || "image/png", data: idx >= 0 ? res.slice(idx + 1) : res });
+        };
+        r.onerror = () => reject(new Error("Failed to read image file"));
+        r.readAsDataURL(file);
+      });
+    }
+
+    async function callGeminiVisionWithRetry(apiKey, parts, maxAttempts = 3) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const body = JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
+      });
+      let lastErr = null;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const resp = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body
+          });
+          if (resp.status === 429 || resp.status === 503) {
+            const waitMs = 1500 * Math.pow(2, attempt - 1);
+            if (attempt < maxAttempts) {
+              await new Promise(r => setTimeout(r, waitMs));
+              continue;
+            }
+            throw new Error(`HTTP ${resp.status} (Rate limit / Service busy)`);
+          }
+          if (!resp.ok) {
+            const errTxt = await resp.text().catch(() => "");
+            throw new Error(`HTTP ${resp.status}: ${errTxt.slice(0, 140)}`);
+          }
+          return await resp.json();
+        } catch (err) {
+          lastErr = err;
+          if (attempt < maxAttempts) await new Promise(r => setTimeout(r, 1500 * attempt));
+        }
+      }
+      throw lastErr || new Error("Gemini Vision request failed");
+    }
+
+    function findBestMatchingLedgerId(item) {
+      const instL = (item.inst || "").toLowerCase();
+      const nameL = (item.name || "").toLowerCase();
+      const ccyU = (item.ccy || "HKD").toUpperCase();
+      let bestId = "__NEW__";
+      let bestScore = 0;
+      (state.ledger || []).forEach(r => {
+        let score = 0;
+        if ((r.ccy || "HKD").toUpperCase() === ccyU) score += 2;
+        if (instL && (r.inst || "").toLowerCase().includes(instL.slice(0, 4))) score += 4;
+        if (nameL && (r.name || "").toLowerCase().includes(nameL.slice(0, 5))) score += 3;
+        if (item.cls && r.cls === item.cls) score += 2;
+        if (score >= 6 && score > bestScore) {
+          bestScore = score;
+          bestId = r.id;
+        }
+      });
+      return bestId;
+    }
+
+    async function scanBalanceScreenshots(event) {
+      const files = Array.from((event && event.target && event.target.files) || []);
+      if (!files.length) return;
+      if (event.target) event.target.value = "";
+      const apiKey = (state.geminiApiKey || "").trim();
+      if (!apiKey) {
+        state.notice = state.lang === "zh"
+          ? "⚠️ 請先於「設定 / 本機備份」輸入並儲存您的 Gemini API Key，再使用截圖辨識結餘。"
+          : "⚠️ Please enter and save your Gemini API Key in Settings / Backup before scanning screenshots.";
+        render();
+        return;
+      }
+      state.scanBusy = true;
+      state.notice = state.lang === "zh"
+        ? `⏳ 正在透過 Gemini Vision 分析 ${files.length} 張截圖結餘...`
+        : `⏳ Analyzing ${files.length} screenshot(s) with Gemini Vision...`;
+      render();
+      try {
+        const imgParts = await Promise.all(files.map(async f => {
+          const b64 = await fileToBase64(f);
+          return { inline_data: { mime_type: b64.mimeType, data: b64.data } };
+        }));
+        const prompt = `Extract all bank, brokerage, cash, time deposit, investment, or credit card balances visible in these screenshot(s).
+Return ONLY valid JSON matching this schema:
+{
+  "items": [
+    {
+      "inst": "Bank or platform name (e.g. HSBC, Standard Chartered, BOCHK, IBKR, Futu, Citibank)",
+      "name": "Account or asset name (e.g. HKD Savings, USD Cash, Visa Signature)",
+      "cls": "One of: 活期現金, 定期存款, 股票/ETF, 債券/Bond, 金銀外匯, 加密貨幣 Crypto, 退休金 Retirement Fund, 信用卡 Credit Card, 按揭 Mortgage",
+      "type": "Asset or Liability",
+      "ccy": "3-letter ISO currency code (HKD, USD, AUD, GBP, CAD, EUR, JPY, CNY)",
+      "local": 12345.67,
+      "sym": "Optional ticker symbol if stock/ETF/crypto, else empty string"
+    }
+  ]
+}
+Use positive numbers for 'local'. If a credit card balance or loan is shown, set type='Liability' and cls='信用卡 Credit Card' or '按揭 Mortgage'.`;
+        const respJson = await callGeminiVisionWithRetry(apiKey, [{ text: prompt }, ...imgParts]);
+        const rawText = respJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+        const parsed = JSON.parse(cleaned);
+        const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.items) ? parsed.items : []);
+        if (!items.length) {
+          throw new Error(state.lang === "zh" ? "截圖中未偵測到有效帳戶結餘" : "No account balances detected in screenshot(s)");
+        }
+        state.scanPreviewRows = items.map((it, idx) => {
+          const ccy = String(it.ccy || "HKD").toUpperCase().slice(0, 3);
+          const row = {
+            inst: String(it.inst || "Bank").trim(),
+            name: String(it.name || `Detected Account ${idx + 1}`).trim(),
+            cls: String(it.cls || (it.type === "Liability" ? "信用卡 Credit Card" : "活期現金")),
+            type: it.type === "Liability" ? "Liability" : "Asset",
+            ccy: FX_MAP[ccy] ? ccy : "HKD",
+            local: Math.abs(Number(it.local || 0)),
+            sym: String(it.sym || "").toUpperCase()
+          };
+          row.targetId = findBestMatchingLedgerId(row);
+          return row;
+        });
+        state.notice = state.lang === "zh"
+          ? `📸 已辨識 ${state.scanPreviewRows.length} 筆結餘，請於預覽視窗核對後按「確認更新」。`
+          : `📸 Detected ${state.scanPreviewRows.length} balance(s). Review and click Confirm Update.`;
+      } catch (err) {
+        state.notice = (state.lang === "zh" ? "✗ 截圖辨識失敗：" : "✗ Screenshot scan failed: ") + (err.message || err);
+      } finally {
+        state.scanBusy = false;
+        render();
+      }
+    }
+
+    function updateScanRow(idx, field, val) {
+      if (!Array.isArray(state.scanPreviewRows) || !state.scanPreviewRows[idx]) return;
+      if (field === "local") state.scanPreviewRows[idx].local = Math.max(0, Number(val) || 0);
+      else state.scanPreviewRows[idx][field] = val;
+    }
+
+    function removeScanRow(idx) {
+      if (!Array.isArray(state.scanPreviewRows)) return;
+      state.scanPreviewRows.splice(idx, 1);
+      if (!state.scanPreviewRows.length) state.scanPreviewRows = null;
+      render();
+    }
+
+    async function confirmScanBalanceUpdate() {
+      if (!Array.isArray(state.scanPreviewRows) || !state.scanPreviewRows.length) return;
+      let updatedCount = 0, createdCount = 0;
+      state.scanPreviewRows.forEach((row, idx) => {
+        const fx = FX_MAP[row.ccy] || 1.0;
+        if (row.targetId && row.targetId !== "__NEW__") {
+          const existing = state.ledger.find(r => r.id === row.targetId);
+          if (existing) {
+            existing.local = Number(row.local) || 0;
+            existing.ccy = row.ccy;
+            existing.fx = fx;
+            existing.src = "Gemini_Vision";
+            updatedCount++;
+            return;
+          }
+        }
+        state.ledger.unshift({
+          id: "SCAN-" + Date.now().toString().slice(-4) + "-" + (idx + 1),
+          type: row.type === "Liability" ? "Liability" : "Asset",
+          inst: row.inst || "Imported",
+          cls: row.cls || "活期現金",
+          sym: row.sym || "",
+          name: row.name || "Scanned Balance",
+          ccy: row.ccy || "HKD",
+          local: Number(row.local) || 0,
+          fx,
+          yld: 0,
+          mat: "",
+          src: "Gemini_Vision",
+          status: "Confirmed"
+        });
+        createdCount++;
+      });
+      state.scanPreviewRows = null;
+      state.isDemo = false;
+      await saveVaultData();
+      state.notice = state.lang === "zh"
+        ? `✓ 已更新 ${updatedCount} 個現有帳戶、新增 ${createdCount} 筆紀錄，並以 AES-GCM 256-bit 加密儲存。`
+        : `✓ Updated ${updatedCount} existing account(s) and created ${createdCount} new entry(s), encrypted & saved.`;
+      render();
+    }
+
     function downloadJsonTemplate() {
       const template = {
         app: "Wealth Command Centre",
@@ -2799,6 +3011,10 @@
                   📄 ${zh ? '上傳多檔 CSV/JSON' : 'Upload Files'}
                   <input type="file" multiple accept=".csv,.tsv,.txt,.json" style="display:none" onchange="handleFolderOrFilesUpload(event)" />
                 </label>
+                <label class="btn-primary" style="grid-column:1 / -1;padding:10px;font-size:12px;text-align:center;cursor:pointer">
+                  📸 ${state.scanBusy ? (zh ? '辨識中...' : 'Scanning...') : (zh ? '上傳截圖更新結餘 (Scan Balance)' : 'Scan Balance Screenshots')}
+                  <input type="file" accept="image/*" multiple style="display:none" onchange="scanBalanceScreenshots(event)" />
+                </label>
                 <label class="btn-secondary" style="grid-column:1 / -1;padding:10px;font-size:12px;text-align:center;cursor:pointer">
                   📷 ${zh ? '結單 OCR 掃描' : 'Scan Statement OCR'}
                   <input type="file" accept="image/*,.pdf" style="display:none" onchange="runMockOcr(event)" />
@@ -2855,6 +3071,13 @@
                   <input type="file" accept=".json,application/json" style="display:none" onchange="importJsonBackup(event)" />
                 </label>
                 <button class="btn-secondary" style="width:100%;padding:11px" onclick="downloadJsonTemplate()">📄 ${zh ? '下載 JSON 範本 (Download JSON Template)' : 'Download JSON Template'}</button>
+                <div style="padding:10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle)">
+                  <div style="font-size:11px;font-weight:700;margin-bottom:6px">🔑 ${zh ? 'Gemini API Key（本機儲存，用於截圖辨識）' : 'Gemini API Key (Stored Locally for Vision Scan)'}</div>
+                  <div style="display:flex;gap:6px">
+                    <input id="mGeminiKey" type="password" class="num-input" style="flex:1;font-size:12px;padding:7px 8px" value="${state.geminiApiKey || ''}" placeholder="AIza..." />
+                    <button class="btn-primary" style="padding:7px 10px;font-size:11px" onclick="saveGeminiApiKey('mGeminiKey')">${zh ? '儲存' : 'Save'}</button>
+                  </div>
+                </div>
                 ${!state.isDemo ? `<button class="btn-secondary" style="width:100%;padding:10px" onclick="state.showChangePinModal=true;render()">🔑 ${zh ? '更改登入密碼' : 'Change Login PIN'}</button>` : ""}
                 <button class="icon-btn danger" style="width:100%;padding:10px;font-weight:700" onclick="handleSignOut()">${t.signOut}</button>
               </div>
@@ -3311,6 +3534,10 @@
                   ⬆ ${t.upTemplate}
                   <input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleTemplateUpload(this)" />
                 </label>
+                <label class="btn-primary" style="cursor:pointer">
+                  📸 ${state.scanBusy ? (state.lang==='zh'?'辨識中...':'Scanning...') : (state.lang==='zh'?'上傳截圖更新結餘 (Scan Balance)':'Scan Balance Screenshots')}
+                  <input type="file" accept="image/*" multiple style="display:none" onchange="scanBalanceScreenshots(event)" />
+                </label>
                 <label class="btn-secondary" style="cursor:pointer;border-color:rgba(59,130,246,0.5);color:#3B82F6">
                   📷 ${t.upScan}
                   <input type="file" accept=".pdf,image/*" style="display:none" onchange="handleScanUpload(this)" />
@@ -3584,6 +3811,13 @@
                     ? `目前用戶：<strong style="color:var(--text-main)">${state.username}</strong><br/>加密狀態：<span style="color:#10B981;font-weight:600">已啟用 PBKDF2 + AES-GCM 256-bit 加密</span>（LocalStorage 僅儲存密文，登出或關閉分頁自動清除記憶體金鑰）。`
                     : `Current User: <strong style="color:var(--text-main)">${state.username}</strong><br/>Encryption: <span style="color:#10B981;font-weight:600">PBKDF2 + AES-GCM 256-bit Active</span> (ciphertext only in LocalStorage; key wiped on sign-out/close).`}
                 </div>
+                <div style="margin-bottom:14px;padding:10px 12px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle)">
+                  <div style="font-size:11px;font-weight:700;margin-bottom:6px">🔑 ${state.lang === 'zh' ? 'Gemini API Key（本機儲存，供「📸 上傳截圖更新結餘」使用）' : 'Gemini API Key (Local-only, for Screenshot Balance Scanner)'}</div>
+                  <div style="display:flex;gap:8px">
+                    <input id="dGeminiKey" type="password" class="num-input" style="flex:1" value="${state.geminiApiKey || ''}" placeholder="AIza..." />
+                    <button class="btn-primary" onclick="saveGeminiApiKey('dGeminiKey')">${state.lang === 'zh' ? '儲存金鑰' : 'Save Key'}</button>
+                  </div>
+                </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
                   <button class="btn-secondary" onclick="state.showChangePinModal=true;render()">🔑 ${state.lang === 'zh' ? '更改登入密碼 (Change PIN)' : 'Change Login PIN'}</button>
                   ${state.isDemo
@@ -3601,6 +3835,42 @@
           ` : ""}
         </main>
         </div>
+
+        ${Array.isArray(state.scanPreviewRows) && state.scanPreviewRows.length ? `
+          <div class="modal-backdrop">
+            <div class="modal-box" style="max-width:600px">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+                <h3 style="font-size:15px;font-weight:800">📸 ${state.lang==='zh'?'確認截圖辨識結餘 (Review Scanned Balances)':'Review Scanned Balances'}</h3>
+                <button type="button" onclick="state.scanPreviewRows=null;render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:10px;max-height:58vh;overflow-y:auto;margin-bottom:14px">
+                ${state.scanPreviewRows.map((row, idx) => `
+                  <div style="padding:10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:8px">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                      <select class="num-input" style="flex:1;font-size:12px" onchange="updateScanRow(${idx},'targetId',this.value)">
+                        <option value="__NEW__" ${row.targetId==='__NEW__'?'selected':''}>➕ ${state.lang==='zh'?'建立新帳戶紀錄':'Create New Account Entry'}</option>
+                        ${state.ledger.map(r => `<option value="${r.id}" ${row.targetId===r.id?'selected':''}>🔄 ${state.lang==='zh'?'更新現有：':'Update: '}${r.inst} · ${r.name} (${r.ccy})</option>`).join("")}
+                      </select>
+                      <button type="button" class="icon-btn danger" style="padding:4px 8px;font-size:11px" onclick="removeScanRow(${idx})">✕</button>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+                      <input class="num-input" style="font-size:12px" value="${row.inst}" placeholder="Bank/Platform" onchange="updateScanRow(${idx},'inst',this.value)" />
+                      <input class="num-input" style="font-size:12px" value="${row.name}" placeholder="Account Name" onchange="updateScanRow(${idx},'name',this.value)" />
+                      <select class="num-input" style="font-size:12px" onchange="updateScanRow(${idx},'ccy',this.value)">
+                        ${Object.keys(FX_MAP).map(c => `<option value="${c}" ${row.ccy===c?'selected':''}>${c}</option>`).join("")}
+                      </select>
+                      <input type="number" step="any" class="num-input" style="font-size:12px;font-weight:700" value="${row.local}" onchange="updateScanRow(${idx},'local',this.value)" />
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px">
+                <button type="button" class="btn-secondary" onclick="state.scanPreviewRows=null;render()">${state.lang==='zh'?'取消':'Cancel'}</button>
+                <button type="button" class="btn-primary" onclick="confirmScanBalanceUpdate()">✓ ${state.lang==='zh'?'確認更新 (Confirm Update)':'Confirm Update'}</button>
+              </div>
+            </div>
+          </div>
+        ` : ""}
 
         ${state.modalRow ? `
           <div class="modal-backdrop">
