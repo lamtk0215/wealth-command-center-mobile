@@ -2421,8 +2421,9 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
     function updateScanRow(idx, field, val) {
       if (!Array.isArray(state.scanPreviewRows) || !state.scanPreviewRows[idx]) return;
       if (field === "local") state.scanPreviewRows[idx].local = Math.max(0, cleanImportNumber(val) || 0);
+      else if (field === "yldPct") state.scanPreviewRows[idx].yld = Math.max(0, (Number(val) || 0) / 100);
       else state.scanPreviewRows[idx][field] = val;
-      if (["targetId", "local", "ccy", "type"].includes(field)) render();
+      if (["targetId", "local", "ccy", "type", "yldPct", "status"].includes(field)) render();
     }
 
     function removeScanRow(idx) {
@@ -2434,8 +2435,9 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
 
     async function confirmScanBalanceUpdate() {
       if (!Array.isArray(state.scanPreviewRows) || !state.scanPreviewRows.length) return;
-      let updatedCount = 0, createdCount = 0;
-      state.scanPreviewRows.forEach((row, idx) => {
+      let updatedCount = 0, createdCount = 0, newIdOffset = 0;
+      const today = new Date().toISOString().slice(0, 10);
+      state.scanPreviewRows.forEach((row) => {
         const fx = FX_MAP[row.ccy] || 1.0;
         const srcTag = row.src || state.scanSource || "Gemini_Vision";
         if (row.targetId && row.targetId !== "__NEW__") {
@@ -2445,29 +2447,38 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
             existing.ccy = row.ccy;
             existing.fx = fx;
             existing.type = row.type === "Liability" ? "Liability" : "Asset";
+            if (row.inst) existing.inst = row.inst;
+            if (row.acct) existing.acct = row.acct;
             if (row.cls) existing.cls = row.cls;
             if (row.sym && !existing.sym) existing.sym = row.sym;
             if (typeof row.yld === "number" && Number.isFinite(row.yld)) existing.yld = row.yld;
-            if (row.mat) existing.mat = row.mat;
+            if (row.mat !== undefined) existing.mat = row.mat;
+            existing.updatedAt = row.updatedAt || today;
+            existing.status = row.status || "Confirmed";
             existing.src = srcTag;
+            if (row.srcPath) existing.srcPath = row.srcPath;
             updatedCount++;
             return;
           }
         }
         state.ledger.unshift({
-          id: (srcTag === "Excel_Import" ? "XLS-" : "SCAN-") + Date.now().toString().slice(-4) + "-" + (idx + 1),
+          id: row.id && !state.ledger.some(r => r.id === row.id) ? row.id : getNextRecordId(newIdOffset++),
+          profile: state.username || "Main",
+          updatedAt: row.updatedAt || today,
           type: row.type === "Liability" ? "Liability" : "Asset",
           inst: row.inst || "Imported",
+          acct: row.acct || row.name || "",
           cls: row.cls || "活期現金",
           sym: row.sym || "",
-          name: row.name || "Imported Balance",
+          name: row.name || row.acct || "Imported Balance",
           ccy: row.ccy || "HKD",
           local: Number(row.local) || 0,
           fx,
           yld: typeof row.yld === "number" && Number.isFinite(row.yld) ? row.yld : 0,
           mat: row.mat || "",
           src: srcTag,
-          status: "Confirmed"
+          srcPath: row.srcPath || "",
+          status: row.status || "Confirmed"
         });
         createdCount++;
       });
@@ -2482,6 +2493,350 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
         ? `✓ 已更新 ${updatedCount} 個現有帳戶、新增 ${createdCount} 筆紀錄${persisted ? "，並以 PBKDF2 + AES-GCM 256-bit 加密儲存。" : "（示範模式：僅保存於記憶體）。"}`
         : `✓ Updated ${updatedCount} account(s), created ${createdCount} entry(s)${persisted ? " — encrypted (PBKDF2 + AES-GCM 256) & saved." : " (Demo mode: in-memory only)."}`;
       render();
+    }
+
+    function getNextRecordId(offset = 0) {
+      let maxNum = 0;
+      (state.ledger || []).forEach(r => {
+        const m = String(r.id || "").match(/REC-(\d+)/i);
+        if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+      });
+      const next = Math.max(maxNum + 1, 11) + offset;
+      return "REC-" + String(next).padStart(3, "0");
+    }
+
+    function exportLatestLedgerCsv() {
+      const cols = [
+        "record_id","profile","updated_at","entry_type","institution","account_name",
+        "asset_class","symbol","asset_name","currency","units","unit_cost","market_price",
+        "local_amount","fx_rate_hkd","hkd_amount","annual_yield_pct","maturity_date",
+        "source_type","source_file_path","status"
+      ];
+      const today = new Date().toISOString().slice(0, 10);
+      const profileName = state.username || "Main";
+      const lines = [cols.join(",")];
+      (state.ledger || []).forEach(r => {
+        const ccy = String(r.ccy || "HKD").toUpperCase();
+        const fx = Number(r.fx || FX_MAP[ccy] || 1.0);
+        const local = Number(r.local || 0);
+        const hkd = Math.round(local * fx * 100) / 100;
+        const row = [
+          r.id || "",
+          r.profile || profileName,
+          r.updatedAt || today,
+          r.type || "Asset",
+          r.inst || "",
+          r.acct || r.name || "",
+          r.cls || "",
+          r.sym || "",
+          r.name || "",
+          ccy,
+          1,
+          local,
+          local,
+          local,
+          fx,
+          hkd,
+          r.yld !== undefined && r.yld !== null ? r.yld : 0,
+          r.mat || "",
+          r.src || "Manual_Web",
+          r.srcPath || "",
+          r.status || "Confirmed"
+        ];
+        lines.push(row.map(csvEscape).join(","));
+      });
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Wealth_Command_Centre_Ledger_${today}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      state.notice = state.lang === "zh"
+        ? `✓ 已匯出最新 21 欄帳本 CSV（Wealth_Command_Centre_Ledger_${today}.csv，共 ${state.ledger.length} 筆）。`
+        : `✓ Exported latest 21-column CSV (${state.ledger.length} records).`;
+      render();
+    }
+
+    function loadBankScreenshotDemo(demoId) {
+      const today = new Date().toISOString().slice(0, 10);
+      const existingHsbc = (state.ledger || []).find(r => /hsbc|匯豐|滙豐|bank a/i.test((r.inst || "") + " " + (r.name || "")) && r.ccy === "HKD" && isCurrentCashRow(r));
+      let demoRows = [];
+      let demoLabel = "";
+      if (demoId === 1) {
+        demoLabel = "Demo 1｜滙豐銀行（HSBC）活期結餘更新";
+        demoRows = [{
+          inst: existingHsbc ? existingHsbc.inst : "HSBC 滙豐銀行",
+          acct: existingHsbc ? (existingHsbc.acct || existingHsbc.name) : "HKD Savings (*0140)",
+          name: existingHsbc ? existingHsbc.name : "HSBC HKD Savings (*0140)",
+          cls: "活期現金", type: "Asset", ccy: "HKD",
+          local: existingHsbc ? Math.round((existingHsbc.local || 50000) + 18500) : 68500,
+          sym: "", yld: 0.005, mat: "", updatedAt: today, status: "Confirmed",
+          src: "Demo_Screenshot_1", srcPath: "demo_hsbc_savings.png",
+          targetId: existingHsbc ? existingHsbc.id : "__NEW__"
+        }];
+      } else if (demoId === 2) {
+        demoLabel = "Demo 2｜恒生銀行（Hang Seng）新開立定期存款";
+        demoRows = [{
+          id: getNextRecordId(0),
+          inst: "恒生銀行 Hang Seng",
+          acct: "6M HKD Time Deposit (*3318)",
+          name: "Hang Seng 6M HKD Time Deposit (*3318)",
+          cls: "定期存款", type: "Asset", ccy: "HKD",
+          local: 100000, sym: "TD-HSB", yld: 0.0385, mat: "2027-06-13", updatedAt: today, status: "Confirmed",
+          src: "Demo_Screenshot_2", srcPath: "demo_hangseng_td.png",
+          targetId: "__NEW__"
+        }];
+      } else if (demoId === 3) {
+        demoLabel = "Demo 3｜渣打銀行（Standard Chartered）馬拉松活期更新";
+        const existingScb = (state.ledger || []).find(r => /standard|渣打|scb/i.test(r.inst || "") && r.ccy === "HKD");
+        demoRows = [{
+          inst: existingScb ? existingScb.inst : "渣打銀行 Standard Chartered",
+          acct: "Marathon Savings (*8821)",
+          name: existingScb ? existingScb.name : "SCB Marathon High-Yield Savings (*8821)",
+          cls: "活期現金", type: "Asset", ccy: "HKD",
+          local: existingScb ? Math.round((existingScb.local || 50000) + 12000) : 82000,
+          sym: "", yld: 0.032, mat: "", updatedAt: today, status: "Confirmed",
+          src: "Demo_Screenshot_3", srcPath: "demo_scb_marathon.png",
+          targetId: existingScb ? existingScb.id : "__NEW__"
+        }];
+      } else if (demoId === 4) {
+        demoLabel = "Demo 4｜滙豐銀行（HSBC）多幣種外幣結餘更新";
+        const existingUsd = (state.ledger || []).find(r => /hsbc|匯豐|滙豐|bank a/i.test(r.inst || "") && r.ccy === "USD");
+        demoRows = [{
+          inst: existingUsd ? existingUsd.inst : "HSBC 滙豐銀行",
+          acct: "USD Foreign Currency (*0140-USD)",
+          name: existingUsd ? existingUsd.name : "HSBC USD Savings (*0140-USD)",
+          cls: "活期現金", type: "Asset", ccy: "USD",
+          local: existingUsd ? Math.round((existingUsd.local || 5000) + 1500) : 6500,
+          sym: "", yld: 0.025, mat: "", updatedAt: today, status: "Confirmed",
+          src: "Demo_Screenshot_4", srcPath: "demo_hsbc_usd.png",
+          targetId: existingUsd ? existingUsd.id : "__NEW__"
+        }];
+      } else if (demoId === 5) {
+        demoLabel = "Demo 5｜同日資金調撥情境提示（活期轉定期）";
+        const baseBal = existingHsbc ? (existingHsbc.local || 50000) : 80000;
+        demoRows = [
+          {
+            inst: existingHsbc ? existingHsbc.inst : "HSBC 滙豐銀行",
+            acct: existingHsbc ? (existingHsbc.acct || existingHsbc.name) : "HKD Savings (*0140)",
+            name: existingHsbc ? existingHsbc.name : "HSBC HKD Savings (*0140)",
+            cls: "活期現金", type: "Asset", ccy: "HKD",
+            local: Math.max(0, Math.round(baseBal - 30000)),
+            sym: "", yld: 0.005, mat: "", updatedAt: today, status: "Confirmed",
+            src: "Demo_Screenshot_5", srcPath: "demo_same_day_transfer.png",
+            targetId: existingHsbc ? existingHsbc.id : "__NEW__",
+            transferFlag: true
+          },
+          {
+            id: getNextRecordId(0),
+            inst: existingHsbc ? existingHsbc.inst : "HSBC 滙豐銀行",
+            acct: "3M HKD Time Deposit (*0140-TD)",
+            name: "HSBC 3M HKD Time Deposit (*0140-TD)",
+            cls: "定期存款", type: "Asset", ccy: "HKD",
+            local: 30000, sym: "TD-HSBC", yld: 0.036, mat: "2027-03-13", updatedAt: today, status: "Confirmed",
+            src: "Demo_Screenshot_5", srcPath: "demo_same_day_transfer.png",
+            targetId: "__NEW__",
+            transferFlag: true
+          }
+        ];
+      }
+      state.scanSource = "Demo_Screenshot";
+      state.scanPreviewRows = demoRows;
+      state.notice = state.lang === "zh"
+        ? `✨ 已載入「${demoLabel}」預覽（不消耗 API 配額；按「確認並套用」前不會改動帳本）。`
+        : `✨ Loaded ${demoLabel} into preview (no API quota used; ledger unchanged until confirmed).`;
+      render();
+    }
+
+    function openManualPreviewRow() {
+      const today = new Date().toISOString().slice(0, 10);
+      const newRow = {
+        id: getNextRecordId(Array.isArray(state.scanPreviewRows) ? state.scanPreviewRows.length : 0),
+        inst: "Bank A", acct: "HKD Savings (*0001)", name: "New Account Entry",
+        cls: "活期現金", type: "Asset", ccy: "HKD", local: 10000, sym: "",
+        yld: 0.01, mat: "", updatedAt: today, status: "Confirmed",
+        src: "Manual_Preview", srcPath: "", targetId: "__NEW__"
+      };
+      state.scanSource = state.scanSource || "Manual_Preview";
+      state.scanPreviewRows = Array.isArray(state.scanPreviewRows) ? [...state.scanPreviewRows, newRow] : [newRow];
+      render();
+    }
+
+    function pasteCsvSnippetToPreview() {
+      const txt = prompt(state.lang === "zh"
+        ? "請貼上 CSV 片段（第一行為標題，例如：institution,account_name,currency,local_amount,annual_yield_pct）："
+        : "Paste CSV snippet (header row first, e.g. institution,account_name,currency,local_amount,annual_yield_pct):");
+      if (!txt || !txt.trim()) return;
+      const rows = parseDelimitedTextToRows(txt, "CSV_Paste");
+      if (!rows.length) {
+        state.notice = state.lang === "zh" ? "⚠️ 未能從貼上內容解析有效金額列。" : "⚠️ No valid numeric rows parsed from snippet.";
+        render();
+        return;
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      state.scanSource = "CSV_Paste";
+      state.scanPreviewRows = rows.map(r => {
+        const item = { ...r, acct: r.name, updatedAt: today, srcPath: "clipboard_csv" };
+        item.targetId = findBestMatchingLedgerId(item);
+        return item;
+      });
+      render();
+    }
+
+    async function handlePdfStatementUpload(event) {
+      const file = event && event.target && event.target.files && event.target.files[0];
+      if (!file) return;
+      if (event.target) event.target.value = "";
+      const today = new Date().toISOString().slice(0, 10);
+      state.scanBusy = true;
+      state.notice = state.lang === "zh" ? `⏳ 正在於本機解析 PDF 月結單「${file.name}」...` : `⏳ Parsing PDF statement "${file.name}" locally...`;
+      render();
+      try {
+        // Step 1: Local browser text extraction from text-based PDF (100% offline, no API key needed)
+        const buf = await file.arrayBuffer();
+        const latin = new TextDecoder("latin1").decode(new Uint8Array(buf));
+        const textChunks = [];
+        const tjRe = /\(([^()\\]{2,120})\)\s*Tj/g;
+        let m;
+        while ((m = tjRe.exec(latin)) !== null) textChunks.push(m[1]);
+        const extractedText = textChunks.join("\n");
+        const localRows = [];
+        const lineRe = /(HKD|USD|AUD|GBP|CAD|EUR|JPY|CNY)\s*[:$]?\s*([\d,]+(?:\.\d{1,2})?)/gi;
+        let lm;
+        while ((lm = lineRe.exec(extractedText)) !== null && localRows.length < 12) {
+          const amt = cleanImportNumber(lm[2]);
+          if (Number.isFinite(amt) && amt > 0) {
+            const ccy = lm[1].toUpperCase();
+            const inst = file.name.replace(/\.pdf$/i, "").slice(0, 22);
+            const item = {
+              inst, acct: `${ccy} Account (${file.name.slice(0, 14)})`,
+              name: `${inst} ${ccy} Balance`, cls: "活期現金", type: "Asset",
+              ccy, local: amt, sym: "", yld: 0, mat: "", updatedAt: today,
+              status: "Confirmed", src: "Local_PDF_Text", srcPath: file.name
+            };
+            item.targetId = findBestMatchingLedgerId(item);
+            localRows.push(item);
+          }
+        }
+        if (localRows.length > 0) {
+          state.scanSource = "Local_PDF_Text";
+          state.scanPreviewRows = localRows;
+          state.notice = state.lang === "zh"
+            ? `✓ 已於瀏覽器本機擷取文字型 PDF（共 ${localRows.length} 筆），請核對後按「確認並套用」。`
+            : `✓ Extracted ${localRows.length} row(s) locally from text PDF. Review and confirm.`;
+          return;
+        }
+        // Step 2: Scanned / image-only PDF fallback -> Gemini Vision if API key is configured
+        const apiKey = (state.geminiApiKey || "").trim();
+        if (!apiKey) {
+          state.notice = state.lang === "zh"
+            ? "⚠️ 此 PDF 為掃描版（無可讀文字層），且未設定 GEMINI_API_KEY。請先到設定輸入 Gemini API Key，或改用「5 個銀行截圖 Demo」／「手動新增預覽列」。"
+            : "⚠️ Scanned PDF detected (no text layer) and GEMINI_API_KEY is not set. Add your key in Settings, or use the 5 Bank Demos / manual preview.";
+          return;
+        }
+        const b64 = await fileToBase64(file);
+        const prompt = `Extract all bank accounts, time deposits, balances, interest rates (annual_yield_pct as decimal e.g. 0.038), maturity dates (YYYY-MM-DD), and statement date from this single-bank PDF statement.
+Return ONLY valid JSON:
+{"items":[{"institution":"Bank Name","accountName":"Account Name (*1234)","accountType":"Savings|Time Deposit|Credit Card|Investment","currency":"HKD","balance":12345.67,"annualYieldPct":0.035,"maturityDate":"","statementDate":"YYYY-MM-DD"}]}`;
+        const respJson = await callGeminiVisionWithRetry(apiKey, [{ text: prompt }, { inline_data: { mime_type: "application/pdf", data: b64.data } }]);
+        const rawText = respJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const parsed = JSON.parse(rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim());
+        const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.items) ? parsed.items : []);
+        if (!items.length) throw new Error(state.lang === "zh" ? "PDF 中未偵測到有效戶口結餘" : "No account balances detected in PDF");
+        state.scanSource = "Gemini_PDF";
+        state.scanPreviewRows = items.map((it, idx) => {
+          const ccy = String(it.currency || "HKD").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
+          const acctType = String(it.accountType || "");
+          const isLiab = /credit|card|loan|mortgage/i.test(acctType);
+          const cls = /time|fixed|定期/i.test(acctType) ? "定期存款" : isLiab ? "信用卡 Credit Card" : "活期現金";
+          let yld = cleanImportNumber(it.annualYieldPct);
+          if (!Number.isFinite(yld)) yld = 0; else if (yld > 1) yld = yld / 100;
+          const row = {
+            inst: String(it.institution || file.name.replace(/\.pdf$/i, "")).trim(),
+            acct: String(it.accountName || acctType || `Account ${idx + 1}`).trim(),
+            name: String(it.accountName || acctType || `Account ${idx + 1}`).trim(),
+            cls, type: isLiab ? "Liability" : "Asset",
+            ccy: FX_MAP[ccy] ? ccy : "HKD",
+            local: Math.abs(cleanImportNumber(it.balance) || 0),
+            sym: "", yld, mat: String(it.maturityDate || ""),
+            updatedAt: String(it.statementDate || today),
+            status: "Confirmed", src: "Gemini_PDF", srcPath: file.name
+          };
+          row.targetId = findBestMatchingLedgerId(row);
+          return row;
+        });
+        state.notice = state.lang === "zh"
+          ? `📄 Gemini 已解析掃描版 PDF（共 ${state.scanPreviewRows.length} 筆），請於預覽畫面核對後套用。`
+          : `📄 Gemini parsed ${state.scanPreviewRows.length} row(s) from scanned PDF. Review and confirm.`;
+      } catch (err) {
+        state.notice = (state.lang === "zh" ? "✗ PDF 解析失敗：" : "✗ PDF parse failed: ") + (err.message || err);
+      } finally {
+        state.scanBusy = false;
+        render();
+      }
+    }
+
+    function renderIncrementalUpdatePanel(isMobile = false) {
+      const zh = state.lang === "zh";
+      const hasKey = Boolean((state.geminiApiKey || "").trim());
+      return `
+        <div class="${isMobile ? 'm-card' : 'card'}" style="${isMobile ? '' : 'margin-bottom:14px'}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <div style="font-size:${isMobile ? '15px' : '14px'};font-weight:800">🔄 ${zh ? '單一銀行截圖 / PDF 增量更新（Incremental Upsert）' : 'Single-Bank Screenshot / PDF Incremental Update'}</div>
+            <button class="btn-secondary" style="padding:6px 10px;font-size:11px" onclick="exportLatestLedgerCsv()">⬇️ ${zh ? '下載最新 CSV (Export Latest CSV)' : 'Export Latest CSV'}</button>
+          </div>
+
+          <!-- Status Banner: With vs Without GEMINI_API_KEY -->
+          <div style="padding:10px 12px;border-radius:10px;margin-bottom:12px;font-size:11px;line-height:1.55;background:${hasKey ? 'rgba(16,185,129,0.10)' : 'rgba(245,158,11,0.10)'};border:1px solid ${hasKey ? 'rgba(16,185,129,0.4)' : 'rgba(245,158,11,0.45)'}">
+            <div style="font-weight:800;margin-bottom:4px;color:${hasKey ? '#10B981' : '#D97706'}">
+              ${hasKey
+                ? (zh ? '✅ 已設定 GEMINI_API_KEY · AI 截圖／掃描 PDF 自動辨識已啟用' : '✅ GEMINI_API_KEY Configured · AI Vision / Scanned PDF Active')
+                : (zh ? '⚠️ 未設定 GEMINI_API_KEY · 本機增量更新模式' : '⚠️ No GEMINI_API_KEY · Local Incremental Mode')}
+            </div>
+            ${hasKey ? `
+              <div style="color:var(--text-secondary)">• <b>${zh ? '可自動 AI 辨識：' : 'AI Auto-Extract:'}</b>${zh ? '上傳銀行 App 截圖（單張或多張）或掃描版 PDF 月結單，自動擷取機構、戶口名稱／尾數（如 *0140）、幣別、結餘／定期本金、年利率與到期日。' : 'Upload bank screenshots or scanned PDFs to auto-extract institution, account (*0140), currency, balance, yield & maturity.'}</div>
+              <div style="color:var(--text-secondary)">• <b>${zh ? '仍支援本地處理：' : 'Local-First:'}</b>${zh ? '文字型 PDF 優先於本機抽字；所有寫入與 21 欄 CSV 匯出 100% 於本機加密完成。' : 'Text PDFs parse locally first; all writes & 21-column CSV exports stay 100% local.'}</div>
+            ` : `
+              <div style="color:var(--text-secondary)">• <b>${zh ? '唔支援自動 AI 圖片／掃描 OCR：' : 'No Auto AI OCR:'}</b>${zh ? '上傳圖片或掃描 PDF 時會引導您到設定輸入 GEMINI_API_KEY，或使用下方「5 個截圖 Demo」／「手動新增預覽列」／「貼上 CSV 片段」。' : 'Add GEMINI_API_KEY in Settings for AI image/scanned PDF OCR, or use the 5 Demos / Manual Row / CSV Paste below.'}</div>
+              <div style="color:var(--text-secondary)">• <b>${zh ? '仍完整支援：' : 'Fully Supported Locally:'}</b>${zh ? '文字型 PDF 本機抽字、手動填寫修改、Before → After 預覽確認、LocalStorage 增量 Upsert 同「下載最新 CSV」。' : 'Local text PDF extraction, manual preview edit, Before → After confirm, LocalStorage upsert & Export Latest CSV.'}</div>
+            `}
+          </div>
+
+          <!-- Dual-Mode Upload Entry -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+            <label class="btn-primary" style="padding:10px 8px;font-size:12px;text-align:center;cursor:pointer">
+              📸 ${state.scanBusy ? (zh ? '辨識中...' : 'Scanning...') : (zh ? '上傳銀行截圖 (PNG/JPG)' : 'Bank Screenshots')}
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/*" multiple style="display:none" onchange="scanBalanceScreenshots(event)" />
+            </label>
+            <label class="btn-secondary" style="padding:10px 8px;font-size:12px;text-align:center;cursor:pointer">
+              📄 ${zh ? '上傳銀行 PDF 月結單' : 'Bank PDF Statement'}
+              <input type="file" accept=".pdf,application/pdf" style="display:none" onchange="handlePdfStatementUpload(event)" />
+            </label>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+            <button class="icon-btn" style="font-size:11px;padding:5px 9px" onclick="openManualPreviewRow()">➕ ${zh ? '手動新增預覽列' : 'Manual Preview Row'}</button>
+            <button class="icon-btn" style="font-size:11px;padding:5px 9px" onclick="pasteCsvSnippetToPreview()">📋 ${zh ? '貼上 CSV 片段' : 'Paste CSV Snippet'}</button>
+            <button class="icon-btn" style="font-size:11px;padding:5px 9px" onclick="downloadExcelTemplate()">📄 ${zh ? '下載 Excel 範本' : 'Excel Template'}</button>
+            <label class="icon-btn" style="font-size:11px;padding:5px 9px;cursor:pointer">
+              📊 ${zh ? '匯入 Excel' : 'Import Excel'}
+              <input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleTemplateUpload(this)" />
+            </label>
+          </div>
+
+          <!-- 5-Screenshot One-Click Bank Update Demos -->
+          <div style="padding-top:10px;border-top:1px solid var(--border-subtle)">
+            <div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:8px">🧪 ${zh ? '5 個一鍵試用銀行截圖 Demo（免 API Key、預覽確認前不改動帳本）' : '5 One-Click Bank Screenshot Demos (No API Quota, Preview Only)'}</div>
+            <div style="display:grid;grid-template-columns:${isMobile ? '1fr' : 'repeat(auto-fit, minmax(195px, 1fr))'};gap:6px">
+              <button class="icon-btn" style="text-align:left;padding:7px 10px;font-size:11px" onclick="loadBankScreenshotDemo(1)"><b>Demo 1</b> · ${zh ? '滙豐 HSBC 活期結餘更新' : 'HSBC Savings Update'}</button>
+              <button class="icon-btn" style="text-align:left;padding:7px 10px;font-size:11px" onclick="loadBankScreenshotDemo(2)"><b>Demo 2</b> · ${zh ? '恒生 Hang Seng 新開立定期' : 'Hang Seng New TD'}</button>
+              <button class="icon-btn" style="text-align:left;padding:7px 10px;font-size:11px" onclick="loadBankScreenshotDemo(3)"><b>Demo 3</b> · ${zh ? '渣打 SCB 馬拉松活期更新' : 'SCB Marathon Update'}</button>
+              <button class="icon-btn" style="text-align:left;padding:7px 10px;font-size:11px" onclick="loadBankScreenshotDemo(4)"><b>Demo 4</b> · ${zh ? '滙豐 HSBC 多幣種外幣更新' : 'HSBC USD FX Update'}</button>
+              <button class="icon-btn" style="text-align:left;padding:7px 10px;font-size:11px;border-color:rgba(245,158,11,0.5)" onclick="loadBankScreenshotDemo(5)"><b>Demo 5</b> · ${zh ? '⚠️ 同日資金調撥情境提示' : '⚠️ Same-Day Transfer Alert'}</button>
+            </div>
+          </div>
+        </div>
+      `;
     }
 
     function downloadJsonTemplate() {
@@ -3248,27 +3603,8 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
           ` : ""}
 
           ${state.mobileTab === "data" ? `
-            <!-- Mobile Import / Template / Scan OCR -->
-            <div class="m-card">
-              <div style="font-size:15px;font-weight:800;margin-bottom:8px">📂 ${zh ? '帳本匯入、範本與 OCR 掃描' : 'Import, Template & OCR Scan'}</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                <button class="btn-secondary" style="padding:10px;font-size:12px" onclick="downloadExcelTemplate()">📄 ${zh ? '下載 Excel 範本' : 'Excel Template'}</button>
-                <label class="btn-primary" style="padding:10px;font-size:12px;text-align:center;cursor:pointer">
-                  📊 ${zh ? '匯入 Excel / CSV' : 'Import Excel'}
-                  <input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleTemplateUpload(this)" />
-                </label>
-                <label class="btn-primary" style="grid-column:1 / -1;padding:10px;font-size:12px;text-align:center;cursor:pointer">
-                  📸 ${state.scanBusy ? (zh ? '辨識中...' : 'Scanning...') : (zh ? '上傳截圖更新結餘 (Scan Balance)' : 'Scan Balance Screenshots')}
-                  <input type="file" accept="image/*" multiple style="display:none" onchange="scanBalanceScreenshots(event)" />
-                </label>
-              </div>
-              ${Array.isArray(state.gdrivePreviewRows) && state.gdrivePreviewRows.length ? `
-                <div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.4);display:flex;justify-content:space-between;align-items:center;gap:8px">
-                  <span style="font-size:12px;font-weight:700;color:#10B981">${zh ? `已解析 ${state.gdrivePreviewRows.length} 筆紀錄` : `Parsed ${state.gdrivePreviewRows.length} rows`}</span>
-                  <button class="btn-primary" style="padding:6px 10px;font-size:11px" onclick="confirmGdriveImport()">✓ ${zh ? '確認匯入' : 'Confirm Import'}</button>
-                </div>
-              ` : ""}
-            </div>
+            <!-- Mobile Incremental Update (Single-Bank Screenshot / PDF / 5 Demos / Latest CSV) -->
+            ${renderIncrementalUpdatePanel(true)}
 
             <!-- Mobile Full Ledger CRUD Editor -->
             <div class="m-card">
@@ -3775,6 +4111,8 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
           ` : ""}
 
           ${state.tab === "tab2" ? `
+            <!-- Desktop Incremental Update Panel (Single-Bank Screenshot / PDF / 5 Demos / Latest CSV) -->
+            ${renderIncrementalUpdatePanel(false)}
             <!-- Import / Export / OCR Bar -->
             <div class="card" style="margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
               <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
@@ -4097,53 +4435,77 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
         </main>
         </div>
 
-        ${Array.isArray(state.scanPreviewRows) && state.scanPreviewRows.length ? `
+        ${Array.isArray(state.scanPreviewRows) && state.scanPreviewRows.length ? (() => {
+          const hasTransferAlert = state.scanPreviewRows.some(r => r.transferFlag) || (() => {
+            const byInst = {};
+            state.scanPreviewRows.forEach(r => {
+              const k = (r.inst || "").toLowerCase();
+              (byInst[k] = byInst[k] || []).push(r);
+            });
+            return Object.values(byInst).some(arr => arr.length >= 2 && arr.some(r => r.targetId !== "__NEW__") && arr.some(r => r.targetId === "__NEW__"));
+          })();
+          return `
           <div class="modal-backdrop">
-            <div class="modal-box" style="max-width:640px">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-                <h3 style="font-size:15px;font-weight:800">${state.scanSource === 'Excel_Import' ? (state.lang==='zh'?'📊 確認匯入 Excel 數據 (Review Excel Import)':'📊 Review Excel Import') : (state.lang==='zh'?'📸 確認截圖辨識結餘 (Review Scanned Balances)':'📸 Review Scanned Balances')}</h3>
+            <div class="modal-box" style="max-width:680px">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px">
+                <h3 style="font-size:15px;font-weight:800">${state.scanSource === 'Excel_Import' ? (state.lang==='zh'?'📊 確認匯入 Excel 增量更新':'📊 Review Excel Upsert') : (state.lang==='zh'?'🔄 單一銀行增量更新預覽確認':'🔄 Incremental Upsert Preview')}</h3>
                 <button type="button" onclick="state.scanPreviewRows=null;state.scanSource='';render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
               </div>
-              <div style="display:flex;flex-direction:column;gap:10px;max-height:58vh;overflow-y:auto;margin-bottom:14px">
+              <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px">
+                ${state.lang==='zh' ? '只更新以下配對／新增項目，其餘銀行、券商、退休金、保險、物業及按揭紀錄將完整保留。' : 'Only matched/inserted items below will be updated. All other banks, brokers, property & mortgage records remain untouched.'}
+              </div>
+              ${hasTransferAlert ? `
+                <div style="padding:10px 12px;border-radius:10px;margin-bottom:10px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.55);color:#D97706;font-size:11px;line-height:1.5">
+                  <strong>⚠️ ${state.lang==='zh' ? '同日資金調撥／重複提示：' : 'Same-Day Internal Transfer / Duplicate Notice:'}</strong>
+                  ${state.lang==='zh' ? '偵測到同一機構於同日同時出現結餘變動與新增戶口／定期，請核對是否為同日內部轉帳（如活期轉定期），確認無重複計算後再套用。' : 'Detected both an account update and a new account/TD at the same bank on the same day. Please verify this is not double-counted before applying.'}
+                </div>
+              ` : ""}
+              <div style="display:flex;flex-direction:column;gap:10px;max-height:55vh;overflow-y:auto;margin-bottom:14px">
                 ${state.scanPreviewRows.map((row, idx) => {
                   const matched = row.targetId && row.targetId !== "__NEW__" ? state.ledger.find(r => r.id === row.targetId) : null;
+                  const fx = FX_MAP[row.ccy] || 1.0;
+                  const hkdVal = Math.round((Number(row.local) || 0) * fx);
+                  const yldPctVal = typeof row.yld === "number" && Number.isFinite(row.yld) ? +(row.yld * 100).toFixed(2) : 0;
                   return `
                   <div style="padding:10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:8px">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                      <select class="num-input" style="flex:1;font-size:12px" onchange="updateScanRow(${idx},'targetId',this.value)">
-                        <option value="__NEW__" ${row.targetId==='__NEW__'?'selected':''}>➕ ${state.lang==='zh'?'建立新帳戶紀錄':'Create New Account Entry'}</option>
-                        ${state.ledger.map(r => `<option value="${r.id}" ${row.targetId===r.id?'selected':''}>🔄 ${state.lang==='zh'?'更新現有：':'Update: '}${r.inst} · ${r.name} (${r.ccy})</option>`).join("")}
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+                      <span class="badge ${matched ? 'badge-blue' : 'badge-emerald'}" style="font-size:10px">${matched ? (state.lang==='zh'?'🔄 更新 Update':'🔄 Update') : (state.lang==='zh'?'➕ 新增 Insert':'➕ Insert')}</span>
+                      <select class="num-input" style="flex:1;min-width:160px;font-size:11px" onchange="updateScanRow(${idx},'targetId',this.value)">
+                        <option value="__NEW__" ${row.targetId==='__NEW__'?'selected':''}>➕ ${state.lang==='zh'?`新增紀錄 (${row.id || getNextRecordId(idx)})`:'Insert New Entry'}</option>
+                        ${state.ledger.map(r => `<option value="${r.id}" ${row.targetId===r.id?'selected':''}>🔄 ${r.id} · ${r.inst} · ${r.name} (${r.ccy})</option>`).join("")}
                       </select>
                       <button type="button" class="icon-btn danger" style="padding:4px 8px;font-size:11px" onclick="removeScanRow(${idx})">✕</button>
                     </div>
-                    ${matched ? `
-                      <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 9px;border-radius:8px;background:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.3);font-size:11px">
-                        <span style="color:var(--text-muted)">${state.lang==='zh'?'結餘變更對比':'Balance Change'}:</span>
-                        <span style="font-weight:700">
-                          <span style="color:var(--text-muted)">${matched.ccy} ${Number(matched.local||0).toLocaleString()}</span>
-                          <span style="margin:0 6px;color:#3B82F6">→</span>
-                          <span style="color:#10B981">${row.ccy} ${Number(row.local||0).toLocaleString()}</span>
-                        </span>
-                      </div>
-                    ` : ""}
+                    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:6px 9px;border-radius:8px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.25);font-size:11px">
+                      <span>${matched ? `<span style="color:var(--text-muted)">${matched.ccy} ${Number(matched.local||0).toLocaleString()}</span> <b style="color:#3B82F6;margin:0 4px">→</b> <b style="color:#10B981">${row.ccy} ${Number(row.local||0).toLocaleString()}</b>` : `<b style="color:#10B981">${row.ccy} ${Number(row.local||0).toLocaleString()}</b>`}</span>
+                      <span style="color:var(--text-muted)">HKD 等值: <b style="color:var(--text-primary)">HK$${hkdVal.toLocaleString()}</b></span>
+                    </div>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-                      <input class="num-input" style="font-size:12px" value="${row.inst}" placeholder="Bank/Platform" onchange="updateScanRow(${idx},'inst',this.value)" />
-                      <input class="num-input" style="font-size:12px" value="${row.name}" placeholder="Account Name" onchange="updateScanRow(${idx},'name',this.value)" />
+                      <input class="num-input" style="font-size:12px" value="${row.inst || ''}" placeholder="${state.lang==='zh'?'金融機構':'Institution'}" onchange="updateScanRow(${idx},'inst',this.value)" />
+                      <input class="num-input" style="font-size:12px" value="${row.acct || row.name || ''}" placeholder="${state.lang==='zh'?'戶口名稱 / 尾數 (*0140)':'Account Name'}" onchange="updateScanRow(${idx},'acct',this.value);updateScanRow(${idx},'name',this.value)" />
                       <select class="num-input" style="font-size:12px" onchange="updateScanRow(${idx},'ccy',this.value)">
                         ${Object.keys(FX_MAP).map(c => `<option value="${c}" ${row.ccy===c?'selected':''}>${c}</option>`).join("")}
                       </select>
                       <input type="number" step="any" class="num-input" style="font-size:12px;font-weight:700" value="${row.local}" onchange="updateScanRow(${idx},'local',this.value)" />
+                      <div style="display:flex;align-items:center;gap:4px">
+                        <span style="font-size:10px;color:var(--text-muted);white-space:nowrap">${state.lang==='zh'?'年息%':'Yield%'}</span>
+                        <input type="number" step="0.05" class="num-input" style="font-size:11px" value="${yldPctVal}" onchange="updateScanRow(${idx},'yldPct',this.value)" />
+                      </div>
+                      <input class="num-input" style="font-size:11px" value="${row.mat || ''}" placeholder="${state.lang==='zh'?'到期日 YYYY-MM-DD':'Maturity YYYY-MM-DD'}" onchange="updateScanRow(${idx},'mat',this.value)" />
                     </div>
                   </div>`;
                 }).join("")}
               </div>
-              <div style="display:flex;justify-content:flex-end;gap:8px">
-                <button type="button" class="btn-secondary" onclick="state.scanPreviewRows=null;state.scanSource='';render()">${state.lang==='zh'?'取消':'Cancel'}</button>
-                <button type="button" class="btn-primary" onclick="confirmScanBalanceUpdate()">✓ ${state.lang==='zh'?'確認更新並加密儲存 (Confirm & Encrypt)':'Confirm & Encrypt'}</button>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <button type="button" class="icon-btn" style="font-size:11px;padding:7px 10px" onclick="openManualPreviewRow()">➕ ${state.lang==='zh'?'手動加一列':'Add Row'}</button>
+                <div style="display:flex;gap:8px">
+                  <button type="button" class="btn-secondary" onclick="state.scanPreviewRows=null;state.scanSource='';render()">${state.lang==='zh'?'取消':'Cancel'}</button>
+                  <button type="button" class="btn-primary" onclick="confirmScanBalanceUpdate()">✓ ${state.lang==='zh'?'確認並套用（增量寫入並加密）':'Confirm & Apply'}</button>
+                </div>
               </div>
             </div>
-          </div>
-        ` : ""}
+          </div>`;
+        })() : ""}
 
         ${state.modalRow ? `
           <div class="modal-backdrop">
