@@ -1020,10 +1020,11 @@
     }
 
     function calc1MRange(x) {
+      const mid = Number(x.price || 0);
+      if (!Number.isFinite(mid) || mid <= 0) return null;
       const ivPct = Number(x.iv !== undefined ? x.iv : (x.vol || 20));
       const iv = Math.max(0.005, ivPct / 100);
-      const mid = Number(x.price || 1);
-      const tp = Number(x.tp !== undefined ? x.tp : (x.res || mid * 1.05));
+      const tp = Number(x.tp !== undefined && x.tp > 0 ? x.tp : (x.res > 0 ? x.res : mid * 1.05));
       const distPct = Math.abs(tp - mid) / Math.max(0.0001, mid);
       const estDays = Math.max(1, Math.round(Math.pow(distPct / iv, 2) * 365));
       const isDayTrade = estDays <= 2;
@@ -1046,8 +1047,10 @@
     }
 
     function toYahooSymbol(rawSym) {
-      const s = String(rawSym || "").trim().toUpperCase();
+      let s = String(rawSym || "").trim().toUpperCase();
       if (!s) return "";
+      // Strip accidental .US suffix — US tickers must be queried bare (e.g. SPY, AAPL, GLD)
+      if (/^[A-Z0-9.\-]+\.US$/.test(s)) s = s.slice(0, -3);
       // 5-digit HK tickers like 03110.HK -> 3110.HK (preserve 4-digit codes like 0700.HK, 2018.HK)
       if (/^0\d{4}\.HK$/.test(s)) return s.slice(1);
       if (/^0\d{4}$/.test(s)) return s.slice(1) + ".HK";
@@ -1057,6 +1060,14 @@
       if (/^[A-Z]{3}\/[A-Z]{3}$/.test(s)) return s.replace("/", "") + "=X";
       if (/^(BTC|ETH|SOL|XRP|DOGE|BNB|ADA)$/.test(s)) return s + "-USD";
       return s;
+    }
+
+    function toStooqSymbol(ySym) {
+      const s = String(ySym || "").trim().toLowerCase();
+      if (!s || s.includes("=") || s.includes("-usd")) return "";
+      if (s.endsWith(".hk")) return s;
+      if (/^[a-z][a-z0-9.\-]*$/.test(s)) return s + ".us";
+      return "";
     }
 
     function getLedgerCostAndPrice(sym) {
@@ -1073,9 +1084,9 @@
       return { unitCost, marketPrice, row };
     }
 
-    function computeTechMetricsFromCandles(closes, highs, lows, metaHigh52w) {
+    function computeTechMetricsFromCandles(closes, highs, lows, metaHigh52w, spotOverride = null) {
       const n = closes.length;
-      const px = closes[n - 1];
+      const px = (Number.isFinite(spotOverride) && spotOverride > 0) ? spotOverride : closes[n - 1];
       const dec = px < 2 ? 4 : px < 50 ? 2 : px < 500 ? 2 : 1;
       const rnd = (v) => +Number(v).toFixed(dec);
       const prev22 = closes[Math.max(0, n - 22)];
@@ -1133,65 +1144,141 @@
     }
 
     const _techFetchingSyms = new Set();
+    let _techQueueChain = Promise.resolve();
+
+    function enqueueTechFetch(item, force = false) {
+      if (!item || !item.sym) return Promise.resolve(false);
+      const key = item.sym.toUpperCase();
+      if (!force && (item.dataSource === "Live Quote" || _techFetchingSyms.has(key))) return Promise.resolve(false);
+      _techFetchingSyms.add(key);
+      item.dataSource = "Loading";
+      _techQueueChain = _techQueueChain.then(async () => {
+        const ok = await fetchLiveOhlcvForItem(item, true);
+        await new Promise(r => setTimeout(r, 150));
+        if (state.authed && !state.modalRow) render();
+        return ok;
+      });
+      return _techQueueChain;
+    }
+
+    async function retrySingleTechQuote(sym) {
+      const list = getActiveTechList();
+      const item = list.find(x => x.sym.toUpperCase() === sym.toUpperCase());
+      if (!item) return;
+      item.dataSource = "Loading";
+      render();
+      await fetchLiveOhlcvForItem(item, true);
+      render();
+    }
+
     async function fetchLiveOhlcvForItem(item, force = false) {
       if (!item || !item.sym) return false;
       const key = item.sym.toUpperCase();
-      if (!force && (item.dataSource === "Live Quote" || _techFetchingSyms.has(key))) return false;
       _techFetchingSyms.add(key);
       item.dataSource = "Loading";
       const ySym = toYahooSymbol(item.sym);
-      const yUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ySym)}?range=3mo&interval=1d`;
-      const endpoints = [
-        `https://corsproxy.io/?${encodeURIComponent(yUrl)}`,
-        `https://api.allorigins.win/raw?url=${encodeURIComponent(yUrl)}`
+      const yUrl1 = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ySym)}?range=3mo&interval=1d`;
+      const yUrl2 = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ySym)}?range=3mo&interval=1d`;
+      const yahooEndpoints = [
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(yUrl1)}`,
+        `https://corsproxy.io/?${encodeURIComponent(yUrl2)}`,
+        `https://corsproxy.io/?${encodeURIComponent(yUrl1)}`
       ];
       let success = false;
-      for (const ep of endpoints) {
+      let usedSource = "Live Quote";
+      const applyCandles = (closes, highs, lows, metaHigh52w, spotOverride, srcLabel) => {
+        const m = computeTechMetricsFromCandles(closes, highs, lows, metaHigh52w, spotOverride);
+        const { unitCost } = getLedgerCostAndPrice(item.sym);
+        item.price = m.price;
+        item.ema20 = m.ema20;
+        item.atr = m.atr;
+        item.rsi = m.rsi;
+        item.chg = m.chg;
+        item.sup = m.sup;
+        item.res = m.res;
+        item.high52w = m.high52w;
+        item.trend = m.trend;
+        if (!item.customIvEdited) { item.iv = m.iv; item.vol = m.iv; }
+        if (!item.customEntryEdited) item.entry = unitCost || m.price;
+        if (!item.customSlEdited) item.sl = m.sl;
+        if (!item.customTpEdited) item.tp = m.tp;
+        item.dataSource = srcLabel;
+        item.quoteTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        item.yahooSym = ySym;
+        item.patternZh = m.trend === "Bullish" ? `即時 3M 日線 · 站穩 EMA20 (${m.ema20})` : m.trend === "Bearish" ? `即時 3M 日線 · 低於 EMA20 (${m.ema20})` : `即時 3M 日線 · 區間震盪 (ATR ${m.atr})`;
+        item.patternEn = m.trend === "Bullish" ? `Live 3M OHLCV · Above EMA20 (${m.ema20})` : m.trend === "Bearish" ? `Live 3M OHLCV · Below EMA20 (${m.ema20})` : `Live 3M OHLCV · Range (ATR ${m.atr})`;
+        item.macroZh = `即時行情 (${ySym})：現價 ${m.price}，EMA20=${m.ema20}，ATR(14)=${m.atr}，RSI(14)=${m.rsi}。量化止蝕 ${m.sl}，目標阻力 ${m.tp}。`;
+        item.macroEn = `Live (${ySym}): Price ${m.price}, EMA20=${m.ema20}, ATR(14)=${m.atr}, RSI(14)=${m.rsi}. Quant SL ${m.sl}, TP ${m.tp}.`;
+      };
+
+      for (const ep of yahooEndpoints) {
         try {
           const resp = await fetch(ep);
           if (!resp.ok) continue;
           const data = await resp.json();
           const result = data?.chart?.result?.[0];
+          const meta = result?.meta || {};
           const q = result?.indicators?.quote?.[0];
-          if (!q || !Array.isArray(q.close)) continue;
           const closes = [], highs = [], lows = [];
-          for (let i = 0; i < q.close.length; i++) {
-            if (q.close[i] !== null && isFinite(q.close[i])) {
-              closes.push(q.close[i]);
-              highs.push(q.high?.[i] ?? q.close[i]);
-              lows.push(q.low?.[i] ?? q.close[i]);
+          if (q && Array.isArray(q.close)) {
+            for (let i = 0; i < q.close.length; i++) {
+              if (q.close[i] !== null && isFinite(q.close[i]) && q.close[i] > 0) {
+                closes.push(q.close[i]);
+                highs.push(q.high?.[i] > 0 ? q.high[i] : q.close[i]);
+                lows.push(q.low?.[i] > 0 ? q.low[i] : q.close[i]);
+              }
             }
           }
-          if (closes.length >= 5) {
-            const m = computeTechMetricsFromCandles(closes, highs, lows, result?.meta?.fiftyTwoWeekHigh);
-            const { unitCost } = getLedgerCostAndPrice(item.sym);
-            item.price = m.price;
-            item.ema20 = m.ema20;
-            item.atr = m.atr;
-            item.rsi = m.rsi;
-            item.chg = m.chg;
-            item.sup = m.sup;
-            item.res = m.res;
-            item.high52w = m.high52w;
-            item.trend = m.trend;
-            if (!item.customIvEdited) { item.iv = m.iv; item.vol = m.iv; }
-            if (!item.customEntryEdited) {
-              item.entry = unitCost || m.price;
-            }
-            if (!item.customSlEdited) item.sl = m.sl;
-            if (!item.customTpEdited) item.tp = m.tp;
-            item.dataSource = "Live Quote";
-            item.quoteTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-            item.yahooSym = ySym;
-            item.patternZh = m.trend === "Bullish" ? `即時 3M 日線 · 站穩 EMA20 (${m.ema20})` : m.trend === "Bearish" ? `即時 3M 日線 · 低於 EMA20 (${m.ema20})` : `即時 3M 日線 · 區間震盪 (ATR ${m.atr})`;
-            item.patternEn = m.trend === "Bullish" ? `Live 3M OHLCV · Above EMA20 (${m.ema20})` : m.trend === "Bearish" ? `Live 3M OHLCV · Below EMA20 (${m.ema20})` : `Live 3M OHLCV · Range (ATR ${m.atr})`;
-            item.macroZh = `即時行情 (${ySym})：現價 ${m.price}，EMA20=${m.ema20}，ATR(14)=${m.atr}，RSI(14)=${m.rsi}。量化止蝕 ${m.sl}，目標阻力 ${m.tp}。`;
-            item.macroEn = `Live (${ySym}): Price ${m.price}, EMA20=${m.ema20}, ATR(14)=${m.atr}, RSI(14)=${m.rsi}. Quant SL ${m.sl}, TP ${m.tp}.`;
+          const spotPx = Number(meta.regularMarketPrice ?? meta.previousClose ?? meta.chartPreviousClose ?? closes[closes.length - 1]);
+          if (closes.length >= 5 && Number.isFinite(spotPx) && spotPx > 0) {
+            applyCandles(closes, highs, lows, meta.fiftyTwoWeekHigh, spotPx, usedSource);
+            success = true;
+            break;
+          } else if (Number.isFinite(spotPx) && spotPx > 0) {
+            applyCandles([spotPx, spotPx, spotPx, spotPx, spotPx], [spotPx], [spotPx], meta.fiftyTwoWeekHigh, spotPx, usedSource);
             success = true;
             break;
           }
         } catch (e) { /* try next proxy */ }
       }
+
+      // Fallback #3: Stooq Daily CSV (great for US & HK tickers when Yahoo is rate-limited)
+      if (!success) {
+        const stooqSym = toStooqSymbol(ySym);
+        if (stooqSym) {
+          const stooqUrl = `https://stooq.com/q/d/l/?s=${encodeURIComponent(stooqSym)}&i=d`;
+          const stooqProxies = [
+            `https://api.allorigins.win/raw?url=${encodeURIComponent(stooqUrl)}`,
+            `https://corsproxy.io/?${encodeURIComponent(stooqUrl)}`
+          ];
+          for (const sp of stooqProxies) {
+            try {
+              const resp = await fetch(sp);
+              if (!resp.ok) continue;
+              const txt = await resp.text();
+              const lines = txt.trim().split(/\r?\n/).slice(1).slice(-65);
+              const closes = [], highs = [], lows = [];
+              lines.forEach(l => {
+                const p = l.split(",");
+                if (p.length >= 5) {
+                  const h = parseFloat(p[2]), lo = parseFloat(p[3]), c = parseFloat(p[4]);
+                  if (isFinite(c) && c > 0) {
+                    closes.push(c);
+                    highs.push(isFinite(h) && h > 0 ? h : c);
+                    lows.push(isFinite(lo) && lo > 0 ? lo : c);
+                  }
+                }
+              });
+              if (closes.length >= 5) {
+                applyCandles(closes, highs, lows, Math.max(...highs), closes[closes.length - 1], "Live Quote");
+                success = true;
+                break;
+              }
+            } catch (e) {}
+          }
+        }
+      }
+
       if (!success) {
         const { unitCost, marketPrice } = getLedgerCostAndPrice(item.sym);
         const fallbackPx = marketPrice || unitCost;
@@ -1200,7 +1287,7 @@
           if (!item.customEntryEdited) item.entry = unitCost || fallbackPx;
           item.dataSource = "Ledger Price";
         } else {
-          item.dataSource = item.price ? "Cached" : "Unavailable";
+          item.dataSource = (item.price && item.price > 0) ? "Cached" : "Unavailable";
         }
         item.quoteTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       }
@@ -1210,10 +1297,13 @@
 
     async function hydrateActiveTechQuotes(force = false) {
       const list = getActiveTechList();
-      const targets = list.filter(x => force || !x.dataSource || x.dataSource === "Pending");
+      const targets = list.filter(x => force || !x.dataSource || x.dataSource === "Pending" || x.dataSource === "Unavailable");
       if (!targets.length) return;
-      await Promise.all(targets.map(item => fetchLiveOhlcvForItem(item, force)));
-      if (state.authed && !state.modalRow) render();
+      for (const item of targets) {
+        await fetchLiveOhlcvForItem(item, force);
+        if (state.authed && !state.modalRow) render();
+        await new Promise(r => setTimeout(r, 150));
+      }
     }
 
     function getAiTechCache() {
@@ -1447,7 +1537,7 @@ Return ONLY valid JSON:
             macroEn: "Fetching 3-month daily OHLCV to compute EMA20, RSI(14), ATR & SL/TP."
           };
           bucket.push(item);
-          fetchLiveOhlcvForItem(item, false).then(ok => { if (ok && state.authed && !state.modalRow) render(); });
+          enqueueTechFetch(item, false);
         } else {
           if (w.entryPrice !== undefined) item.entry = w.entryPrice;
           if (w.iv !== undefined) { item.iv = w.iv; item.vol = w.iv; }
@@ -1487,7 +1577,7 @@ Return ONLY valid JSON:
             macroEn: "Loaded from your ledger. Fetching real 3M OHLCV for EMA20, RSI(14), ATR & SL/TP."
           };
           state.tech.push(item);
-          fetchLiveOhlcvForItem(item, false).then(ok => { if (ok && state.authed && !state.modalRow) render(); });
+          enqueueTechFetch(item, false);
         }
       });
       return state.tech.filter(x => {
@@ -3991,8 +4081,8 @@ Return ONLY valid JSON:
                     </div>
                     <div style="display:flex;align-items:flex-start;gap:6px;flex-shrink:0">
                       <div style="text-align:right">
-                        <div style="font-size:16px;font-weight:800">${x.price}</div>
-                        <div style="font-size:11px;font-weight:700;color:${x.chg>=0?'#10B981':'#EF4444'}">1M: ${x.chg>=0?'+':''}${x.chg}% ${isOpen ? '▲' : '▼'}</div>
+                        <div style="font-size:16px;font-weight:800">${x.price > 0 ? x.price : '—'}</div>
+                        <div style="font-size:11px;font-weight:700;color:${x.price > 0 ? (x.chg>=0?'#10B981':'#EF4444') : 'var(--text-muted)'}">${x.price > 0 ? `1M: ${x.chg>=0?'+':''}${x.chg}%` : (zh ? '無報價' : 'No Quote')} ${isOpen ? '▲' : '▼'}</div>
                       </div>
                       <button type="button" class="icon-btn" style="padding:3px 6px;font-size:11px;color:var(--text-muted)" title="${zh ? '移除追蹤（不影響帳本持倉）' : 'Remove from Watchlist'}" onclick="event.stopPropagation();removeTechTracking('${x.sym}')">✕</button>
                     </div>
@@ -4002,28 +4092,36 @@ Return ONLY valid JSON:
                       <button type="button" class="btn-primary" style="width:100%;padding:7px;font-size:12px" onclick="addToCustomWatchlist('${x.sym}')">＋ ${zh ? '加入追蹤清單' : 'Add to Watchlist'}</button>
                     </div>
                   ` : ''}
-                  <!-- Concise 1M Expected Volatility Range (App 3 Cone 68%) + Est. Days to Target -->
-                  <div style="margin-top:8px;padding:6px 9px;border-radius:8px;background:var(--bg-sub);display:flex;flex-direction:column;gap:4px;font-size:11px">
-                    <div style="display:flex;justify-content:space-between;align-items:center">
-                      <span style="color:var(--text-muted)">${zh ? `1M 預測波幅 (68%, IV ${cone.ivPct}%)` : `1M Range (68%, IV ${cone.ivPct}%)`}</span>
-                      <strong style="color:#3B82F6">${cone.low68} — ${cone.high68}</strong>
+                  <!-- Concise 1M Expected Volatility Range (Zero-Guard if unavailable) -->
+                  ${cone ? `
+                    <div style="margin-top:8px;padding:6px 9px;border-radius:8px;background:var(--bg-sub);display:flex;flex-direction:column;gap:4px;font-size:11px">
+                      <div style="display:flex;justify-content:space-between;align-items:center">
+                        <span style="color:var(--text-muted)">${zh ? `1M 預測波幅 (68%, IV ${cone.ivPct}%)` : `1M Range (68%, IV ${cone.ivPct}%)`}</span>
+                        <strong style="color:#3B82F6">${cone.low68} — ${cone.high68}</strong>
+                      </div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px">
+                        <span style="color:var(--text-muted)">${zh ? `預計到達目標價：約 ${cone.estDays} 日` : `Est. Time to Target: ~${cone.estDays}d`}</span>
+                        <span class="badge ${cone.isDayTrade ? 'badge-emerald' : 'badge-gold'}" style="font-size:9px;padding:1px 6px">${cone.isDayTrade ? '⚡ Day Trade' : (zh ? '🔔 Swing · 設提醒' : '🔔 Swing Alert')}</span>
+                      </div>
                     </div>
-                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px">
-                      <span style="color:var(--text-muted)">${zh ? `預計到達目標價：約 ${cone.estDays} 日` : `Est. Time to Target: ~${cone.estDays}d`}</span>
-                      <span class="badge ${cone.isDayTrade ? 'badge-emerald' : 'badge-gold'}" style="font-size:9px;padding:1px 6px">${cone.isDayTrade ? (zh ? '⚡ Day Trade' : '⚡ Day Trade') : (zh ? '🔔 Swing · 設提醒' : '🔔 Swing Alert')}</span>
+                  ` : `
+                    <div style="margin-top:8px" onclick="event.stopPropagation()">
+                      <button type="button" class="btn-secondary" style="width:100%;padding:7px;font-size:11px" onclick="retrySingleTechQuote('${x.sym}')">🔄 ${zh ? '行情暫時無法連線 · 點擊重試' : 'Quote Unavailable · Tap to Retry'}</button>
                     </div>
-                  </div>
+                  `}
                   ${isOpen ? `
                     <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-subtle);font-size:12px;display:flex;flex-direction:column;gap:6px" onclick="event.stopPropagation()">
-                      <div style="display:flex;justify-content:space-between;align-items:center">
-                        <span style="color:var(--text-muted)">${zh ? '引伸波幅 IV (%)' : 'Implied Vol IV (%)'}</span>
-                        <input type="number" step="0.5" class="num-input" style="width:76px;padding:3px 6px;font-size:12px;text-align:right" value="${cone.ivPct}" onchange="updateTechField('${x.sym}','iv',this.value)" />
-                      </div>
-                      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;text-align:center;font-size:10px;background:var(--bg-sub);padding:7px;border-radius:8px">
-                        <div><div style="color:var(--text-muted)">68% (±${cone.pct68}%)</div><div style="font-weight:700;color:#10B981">${cone.low68}–${cone.high68}</div></div>
-                        <div><div style="color:var(--text-muted)">80% (±${cone.pct80}%)</div><div style="font-weight:700;color:#3B82F6">${cone.low80}–${cone.high80}</div></div>
-                        <div><div style="color:var(--text-muted)">90% (±${cone.pct90}%)</div><div style="font-weight:700;color:#F59E0B">${cone.low90}–${cone.high90}</div></div>
-                      </div>
+                      ${cone ? `
+                        <div style="display:flex;justify-content:space-between;align-items:center">
+                          <span style="color:var(--text-muted)">${zh ? '引伸波幅 IV (%)' : 'Implied Vol IV (%)'}</span>
+                          <input type="number" step="0.5" class="num-input" style="width:76px;padding:3px 6px;font-size:12px;text-align:right" value="${cone.ivPct}" onchange="updateTechField('${x.sym}','iv',this.value)" />
+                        </div>
+                        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;text-align:center;font-size:10px;background:var(--bg-sub);padding:7px;border-radius:8px">
+                          <div><div style="color:var(--text-muted)">68% (±${cone.pct68}%)</div><div style="font-weight:700;color:#10B981">${cone.low68}–${cone.high68}</div></div>
+                          <div><div style="color:var(--text-muted)">80% (±${cone.pct80}%)</div><div style="font-weight:700;color:#3B82F6">${cone.low80}–${cone.high80}</div></div>
+                          <div><div style="color:var(--text-muted)">90% (±${cone.pct90}%)</div><div style="font-weight:700;color:#F59E0B">${cone.low90}–${cone.high90}</div></div>
+                        </div>
+                      ` : ''}
                       <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">${zh ? '1M 支持位 / 阻力位' : 'Support / Resistance'}</span><strong>${x.sup} — ${x.res}</strong></div>
                       <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">${zh ? '由 52 週高位回落' : 'From 52W High'}</span><strong style="color:#F59E0B">${dd}%</strong></div>
                       <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">RSI(14) · R/R · ${zh ? '息率' : 'Yield'}</span><strong>${x.rsi} · ${rr}x · ${x.yld}</strong></div>
@@ -4677,8 +4775,8 @@ Return ONLY valid JSON:
                       </div>
                       <div style="display:flex;align-items:flex-start;gap:8px">
                         <div class="text-right">
-                          <div style="font-size:15px;font-weight:800">${x.price}</div>
-                          <div style="font-size:11px;color:${x.chg>=0?'#10B981':'#EF4444'}">${x.chg>=0?'+':''}${x.chg}% (${state.lang==='zh'?'過去1個月':'1M'})</div>
+                          <div style="font-size:15px;font-weight:800">${x.price > 0 ? x.price : '—'}</div>
+                          <div style="font-size:11px;color:${x.price > 0 ? (x.chg>=0?'#10B981':'#EF4444') : 'var(--text-muted)'}">${x.price > 0 ? `${x.chg>=0?'+':''}${x.chg}% (${state.lang==='zh'?'過去1個月':'1M'})` : (state.lang==='zh'?'暫無報價':'Unavailable')}</div>
                         </div>
                         <button type="button" class="icon-btn" style="padding:3px 7px;font-size:11px;color:var(--text-muted)" title="${state.lang==='zh'?'移除追蹤（不影響帳本持倉）':'Remove Tracking'}" onclick="event.stopPropagation();removeTechTracking('${x.sym}')">✕</button>
                       </div>
@@ -4716,22 +4814,28 @@ Return ONLY valid JSON:
                       </div>
                     </div>
 
-                    <!-- 1M Expected Volatility Range (App 3 Probability Cone) -->
-                    <div style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle)" onclick="event.stopPropagation()">
-                      <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:6px">
-                        <span style="font-weight:700;color:var(--text-secondary)">${state.lang==='zh'?`預測高低波幅 (1M) · 預計約 ${cone.estDays} 日到目標`:`1M Range · Est. ~${cone.estDays}d to TP`}</span>
-                        <span class="badge ${cone.isDayTrade ? 'badge-emerald' : 'badge-gold'}" style="font-size:9px;padding:1px 6px">${cone.isDayTrade ? '⚡ Day Trade' : (state.lang==='zh'?'🔔 Swing · 設提醒':'🔔 Swing Alert')}</span>
-                        <span style="display:inline-flex;align-items:center;gap:4px">
-                          <span style="color:var(--text-muted)">IV%</span>
-                          <input type="number" step="0.5" class="num-input" style="width:62px;padding:2px 5px;font-size:11px;text-align:right" value="${cone.ivPct}" onchange="updateTechField('${x.sym}','iv',this.value)" />
-                        </span>
+                    <!-- 1M Expected Volatility Range (Zero-Guard when quote unavailable) -->
+                    ${cone ? `
+                      <div style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle)" onclick="event.stopPropagation()">
+                        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:6px;flex-wrap:wrap;gap:4px">
+                          <span style="font-weight:700;color:var(--text-secondary)">${state.lang==='zh'?`預測高低波幅 (1M) · 預計約 ${cone.estDays} 日到目標`:`1M Range · Est. ~${cone.estDays}d to TP`}</span>
+                          <span class="badge ${cone.isDayTrade ? 'badge-emerald' : 'badge-gold'}" style="font-size:9px;padding:1px 6px">${cone.isDayTrade ? '⚡ Day Trade' : (state.lang==='zh'?'🔔 Swing · 設提醒':'🔔 Swing Alert')}</span>
+                          <span style="display:inline-flex;align-items:center;gap:4px">
+                            <span style="color:var(--text-muted)">IV%</span>
+                            <input type="number" step="0.5" class="num-input" style="width:62px;padding:2px 5px;font-size:11px;text-align:right" value="${cone.ivPct}" onchange="updateTechField('${x.sym}','iv',this.value)" />
+                          </span>
+                        </div>
+                        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;font-size:10px">
+                          <div><div style="color:var(--text-muted)">68% (±${cone.pct68}%)</div><div style="font-weight:700;color:#10B981">${cone.low68}–${cone.high68}</div></div>
+                          <div><div style="color:var(--text-muted)">80% (±${cone.pct80}%)</div><div style="font-weight:700;color:#3B82F6">${cone.low80}–${cone.high80}</div></div>
+                          <div><div style="color:var(--text-muted)">90% (±${cone.pct90}%)</div><div style="font-weight:700;color:#F59E0B">${cone.low90}–${cone.high90}</div></div>
+                        </div>
                       </div>
-                      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;font-size:10px">
-                        <div><div style="color:var(--text-muted)">68% (±${cone.pct68}%)</div><div style="font-weight:700;color:#10B981">${cone.low68}–${cone.high68}</div></div>
-                        <div><div style="color:var(--text-muted)">80% (±${cone.pct80}%)</div><div style="font-weight:700;color:#3B82F6">${cone.low80}–${cone.high80}</div></div>
-                        <div><div style="color:var(--text-muted)">90% (±${cone.pct90}%)</div><div style="font-weight:700;color:#F59E0B">${cone.low90}–${cone.high90}</div></div>
+                    ` : `
+                      <div style="margin-bottom:10px" onclick="event.stopPropagation()">
+                        <button type="button" class="btn-secondary" style="width:100%;padding:8px;font-size:12px" onclick="retrySingleTechQuote('${x.sym}')">🔄 ${state.lang==='zh'?'行情暫時無法連線 · 點擊重試':'Quote Unavailable · Click to Retry'}</button>
                       </div>
-                    </div>
+                    `}
 
                     <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;font-size:11px;color:var(--text-muted);padding-top:10px;border-top:1px solid var(--border-subtle)">
                       <div>${state.lang==='zh'?'賬面盈虧':'P&L vs Buy'}<div style="font-weight:700;font-size:12px;color:${Number(pnlPct)>=0?'#10B981':'#EF4444'}">${Number(pnlPct)>=0?'+':''}${pnlPct}%</div></div>
