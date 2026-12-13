@@ -3560,6 +3560,45 @@ Return ONLY valid JSON:
       return bestId;
     }
 
+    function processExtractedScanRows(rawRows) {
+      const targetBank = state.scanTargetBank && state.scanTargetBank !== "__AUTO__" ? state.scanTargetBank : "";
+      const usedIds = new Set();
+      const changedOrNew = [];
+      const unchanged = [];
+      rawRows.forEach((row) => {
+        if (targetBank) row.inst = targetBank;
+        row.targetId = findBestMatchingLedgerId(row, usedIds);
+        if (row.targetId !== "__NEW__") {
+          usedIds.add(row.targetId);
+          const existing = (state.ledger || []).find(r => r.id === row.targetId);
+          if (existing && Math.abs((Number(row.local) || 0) - (Number(existing.local) || 0)) < 0.01) {
+            unchanged.push({ id: existing.id, inst: existing.inst, name: existing.name, ccy: existing.ccy, local: existing.local });
+            return; // Same number -> No change, no need for user to reconfirm
+          }
+          row.include = true;
+        } else {
+          row.include = false;
+        }
+        changedOrNew.push(row);
+      });
+      state.scanUnchangedItems = unchanged;
+      if (changedOrNew.length === 0) {
+        state.scanPreviewRows = null;
+        state.notice = state.lang === "zh"
+          ? `✓ 比對完成：${unchanged.length} 個戶口結餘完全相同（無變動 No Change），無需重複確認。`
+          : `✓ Compared ${unchanged.length} account(s): No Change detected — no update required.`;
+        return;
+      }
+      state.scanPreviewRows = changedOrNew;
+      const newCnt = changedOrNew.filter(r => r.targetId === "__NEW__").length;
+      const updCnt = changedOrNew.length - newCnt;
+      const unchNoteZh = unchanged.length > 0 ? `，另有 ${unchanged.length} 筆結餘無變動（已自動略過）` : "";
+      const unchNoteEn = unchanged.length > 0 ? `, ${unchanged.length} unchanged (auto-skipped)` : "";
+      state.notice = state.lang === "zh"
+        ? `📸 比對完成：${updCnt} 筆結餘變動待確認${newCnt > 0 ? `、${newCnt} 個疑似新戶口（預設不勾選）` : ""}${unchNoteZh}。`
+        : `📸 Matched: ${updCnt} balance change(s) to confirm${newCnt > 0 ? `, ${newCnt} new account(s) (unchecked)` : ""}${unchNoteEn}.`;
+    }
+
     async function scanBalanceScreenshots(event) {
       const files = Array.from((event && event.target && event.target.files) || []);
       if (!files.length) return;
@@ -3608,8 +3647,7 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
           throw new Error(state.lang === "zh" ? "截圖中未偵測到有效帳戶結餘" : "No account balances detected in screenshot(s)");
         }
         state.scanSource = "Gemini_Vision";
-        const usedIds = new Set();
-        state.scanPreviewRows = items.map((it, idx) => {
+        const rawRows = items.map((it, idx) => {
           const ccy = String(it.currency || it.ccy || "HKD").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
           const acctType = String(it.accountType || "");
           const isLiab = it.type === "Liability" || /credit|card|loan|mortgage/i.test(acctType);
@@ -3618,8 +3656,9 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
             : /mortgage|loan/i.test(acctType) ? "按揭 Mortgage"
             : /credit|card/i.test(acctType) ? "信用卡 Credit Card"
             : "活期現金";
-          const row = {
+          return {
             inst: String(it.institution || it.inst || "Bank").trim(),
+            acct: String(it.accountName || it.name || acctType || `Detected Account ${idx + 1}`).trim(),
             name: String(it.accountName || it.name || acctType || `Detected Account ${idx + 1}`).trim(),
             cls: String(it.cls || inferredCls),
             type: isLiab ? "Liability" : "Asset",
@@ -3630,16 +3669,8 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
             mat: "",
             src: "Gemini_Vision"
           };
-          row.targetId = findBestMatchingLedgerId(row, usedIds);
-          if (row.targetId !== "__NEW__") usedIds.add(row.targetId);
-          row.include = row.targetId !== "__NEW__";
-          return row;
         });
-        const newCnt = state.scanPreviewRows.filter(r => r.targetId === "__NEW__").length;
-        const updCnt = state.scanPreviewRows.length - newCnt;
-        state.notice = state.lang === "zh"
-          ? `📸 已比對現有戶口：${updCnt} 筆更新結餘${newCnt > 0 ? `，另偵測到 ${newCnt} 個疑似新戶口（預設不勾選，請核對後決定是否加入）` : ""}。`
-          : `📸 Matched ${updCnt} existing account(s)${newCnt > 0 ? ` and detected ${newCnt} new account(s) (unchecked by default for review)` : ""}.`;
+        processExtractedScanRows(rawRows);
       } catch (err) {
         state.notice = (state.lang === "zh" ? "✗ 截圖辨識失敗：" : "✗ Screenshot scan failed: ") + (err.message || err);
       } finally {
@@ -3719,7 +3750,9 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
         });
         createdCount++;
       });
+      const unchangedCount = Array.isArray(state.scanUnchangedItems) ? state.scanUnchangedItems.length : 0;
       state.scanPreviewRows = null;
+      state.scanUnchangedItems = [];
       state.scanSource = "";
       state.dupIds = [];
       state.dupScanned = false;
@@ -3727,8 +3760,8 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
       const persisted = !!state.cryptoKey;
       await saveVaultData();
       state.notice = state.lang === "zh"
-        ? `✓ 已更新 ${updatedCount} 個現有帳戶、新增 ${createdCount} 筆紀錄${persisted ? "，並以 PBKDF2 + AES-GCM 256-bit 加密儲存。" : "（示範模式：僅保存於記憶體）。"}`
-        : `✓ Updated ${updatedCount} account(s), created ${createdCount} entry(s)${persisted ? " — encrypted (PBKDF2 + AES-GCM 256) & saved." : " (Demo mode: in-memory only)."}`;
+        ? `✓ 已更新 ${updatedCount} 個現有帳戶、新增 ${createdCount} 筆紀錄${unchangedCount > 0 ? `、${unchangedCount} 個戶口無變動 (No Change)` : ""}${persisted ? "，並以 PBKDF2 + AES-GCM 256-bit 加密儲存。" : "（示範模式：僅保存於記憶體）。"}`
+        : `✓ Updated ${updatedCount} account(s), created ${createdCount} entry(s)${unchangedCount > 0 ? `, ${unchangedCount} unchanged (No Change)` : ""}${persisted ? " — encrypted (PBKDF2 + AES-GCM 256) & saved." : " (Demo mode: in-memory only)."}`;
       render();
     }
 
@@ -3982,14 +4015,14 @@ Return ONLY valid JSON:
         const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.items) ? parsed.items : []);
         if (!items.length) throw new Error(state.lang === "zh" ? "PDF 中未偵測到有效戶口結餘" : "No account balances detected in PDF");
         state.scanSource = "Gemini_PDF";
-        state.scanPreviewRows = items.map((it, idx) => {
+        const rawRows = items.map((it, idx) => {
           const ccy = String(it.currency || "HKD").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
           const acctType = String(it.accountType || "");
           const isLiab = /credit|card|loan|mortgage/i.test(acctType);
           const cls = /time|fixed|定期/i.test(acctType) ? "定期存款" : isLiab ? "信用卡 Credit Card" : "活期現金";
           let yld = cleanImportNumber(it.annualYieldPct);
           if (!Number.isFinite(yld)) yld = 0; else if (yld > 1) yld = yld / 100;
-          const row = {
+          return {
             inst: String(it.institution || file.name.replace(/\.pdf$/i, "")).trim(),
             acct: String(it.accountName || acctType || `Account ${idx + 1}`).trim(),
             name: String(it.accountName || acctType || `Account ${idx + 1}`).trim(),
@@ -4000,12 +4033,8 @@ Return ONLY valid JSON:
             updatedAt: String(it.statementDate || today),
             status: "Confirmed", src: "Gemini_PDF", srcPath: file.name
           };
-          row.targetId = findBestMatchingLedgerId(row);
-          return row;
         });
-        state.notice = state.lang === "zh"
-          ? `📄 Gemini 已解析掃描版 PDF（共 ${state.scanPreviewRows.length} 筆），請於預覽畫面核對後套用。`
-          : `📄 Gemini parsed ${state.scanPreviewRows.length} row(s) from scanned PDF. Review and confirm.`;
+        processExtractedScanRows(rawRows);
       } catch (err) {
         state.notice = (state.lang === "zh" ? "✗ PDF 解析失敗：" : "✗ PDF parse failed: ") + (err.message || err);
       } finally {
@@ -4017,6 +4046,7 @@ Return ONLY valid JSON:
     function renderIncrementalUpdatePanel(isMobile = false) {
       const zh = state.lang === "zh";
       const hasKey = Boolean((state.geminiApiKey || "").trim());
+      const uniqueBanks = Array.from(new Set((state.ledger || []).map(r => (r.inst || "").trim()).filter(Boolean))).sort();
       return `
         <div class="${isMobile ? 'm-card' : 'card'}" style="${isMobile ? '' : 'margin-bottom:14px'}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
@@ -4038,6 +4068,15 @@ Return ONLY valid JSON:
               <div style="color:var(--text-secondary)">• <b>${zh ? '唔支援自動 AI 圖片／掃描 OCR：' : 'No Auto AI OCR:'}</b>${zh ? '上傳圖片或掃描 PDF 時會引導您到設定輸入 GEMINI_API_KEY，或使用下方「5 個截圖 Demo」／「手動新增預覽列」／「貼上 CSV 片段」。' : 'Add GEMINI_API_KEY in Settings for AI image/scanned PDF OCR, or use the 5 Demos / Manual Row / CSV Paste below.'}</div>
               <div style="color:var(--text-secondary)">• <b>${zh ? '仍完整支援：' : 'Fully Supported Locally:'}</b>${zh ? '文字型 PDF 本機抽字、手動填寫修改、Before → After 預覽確認、LocalStorage 增量 Upsert 同「下載最新 CSV」。' : 'Local text PDF extraction, manual preview edit, Before → After confirm, LocalStorage upsert & Export Latest CSV.'}</div>
             `}
+          </div>
+
+          <!-- Bank / Institution Selector -->
+          <div style="margin-bottom:10px">
+            <label class="field-label" style="margin-bottom:4px">🏦 ${zh ? '選擇要更新的銀行 / 機構（優先按戶口號碼及幣別比對）' : 'Select Bank / Institution to Update (Maps by Account # & Currency First)'}</label>
+            <select class="num-input" style="padding:8px 10px;font-size:12px" onchange="state.scanTargetBank=this.value">
+              <option value="__AUTO__" ${(!state.scanTargetBank || state.scanTargetBank==='__AUTO__')?'selected':''}>✨ ${zh ? '自動偵測銀行 / 機構 (Auto-Detect)' : 'Auto-Detect Bank / Institution'}</option>
+              ${uniqueBanks.map(b => `<option value="${b.replace(/"/g,'&quot;')}" ${state.scanTargetBank===b?'selected':''}>🏦 ${b}</option>`).join("")}
+            </select>
           </div>
 
           <!-- Dual-Mode Upload Entry -->
@@ -5865,7 +5904,7 @@ Return ONLY valid JSON:
                       <button type="button" class="icon-btn danger" style="padding:4px 8px;font-size:11px" onclick="removeScanRow(${idx})">✕</button>
                     </div>
                     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:6px 9px;border-radius:8px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.25);font-size:11px">
-                      <span>${matched ? `<span style="color:var(--text-muted)">${matched.ccy} ${Number(matched.local||0).toLocaleString()}</span> <b style="color:#3B82F6;margin:0 4px">→</b> <b style="color:#10B981">${row.ccy} ${Number(row.local||0).toLocaleString()}</b>` : `<b style="color:#10B981">${row.ccy} ${Number(row.local||0).toLocaleString()}</b>`}</span>
+                      <span>${matched ? (() => { const delta = (Number(row.local)||0) - (Number(matched.local)||0); const dCol = delta >= 0 ? '#10B981' : '#EF4444'; return `<span style="color:var(--text-muted)">${matched.ccy} ${Number(matched.local||0).toLocaleString()}</span> <b style="color:#3B82F6;margin:0 4px">→</b> <b style="color:${dCol}">${row.ccy} ${Number(row.local||0).toLocaleString()} (${delta >= 0 ? '+' : ''}${Math.round(delta).toLocaleString()})</b>`; })() : `<b style="color:#10B981">${row.ccy} ${Number(row.local||0).toLocaleString()}</b>`}</span>
                       <span style="color:var(--text-muted)">HKD 等值: <b style="color:var(--text-primary)">HK$${hkdVal.toLocaleString()}</b></span>
                     </div>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
