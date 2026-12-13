@@ -4004,7 +4004,8 @@ Return ONLY valid JSON:
             </label>
           </div>
 
-          <!-- 5-Screenshot One-Click Bank Update Demos -->
+          ${state.isDemo ? `
+          <!-- 5-Screenshot One-Click Bank Update Demos (Demo account only) -->
           <div style="padding-top:10px;border-top:1px solid var(--border-subtle)">
             <div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:8px">🧪 ${zh ? '5 個一鍵試用銀行截圖 Demo（免 API Key、預覽確認前不改動帳本）' : '5 One-Click Bank Screenshot Demos (No API Quota, Preview Only)'}</div>
             <div style="display:grid;grid-template-columns:${isMobile ? '1fr' : 'repeat(auto-fit, minmax(195px, 1fr))'};gap:6px">
@@ -4015,6 +4016,7 @@ Return ONLY valid JSON:
               <button class="icon-btn" style="text-align:left;padding:7px 10px;font-size:11px;border-color:rgba(245,158,11,0.5)" onclick="loadBankScreenshotDemo(5)"><b>Demo 5</b> · ${zh ? '⚠️ 同日資金調撥情境提示' : '⚠️ Same-Day Transfer Alert'}</button>
             </div>
           </div>
+          ` : ""}
         </div>
       `;
     }
