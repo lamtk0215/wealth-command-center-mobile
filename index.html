@@ -527,8 +527,10 @@
       scanSource: "",
       scanBusy: false,
       // Personal Google Drive E2EE Sync (appDataFolder, zero-knowledge AES-256-GCM)
-      gdriveClientId: (typeof localStorage !== "undefined" && localStorage.getItem("wcc_gdrive_client_id")) || "",
+      gdriveClientId: (typeof localStorage !== "undefined" && localStorage.getItem("wcc_gdrive_client_id")) || "398553951449-e2f5aus90mkd2hhtmkhjvr86d4pvf5vn.apps.googleusercontent.com",
       gdriveAccessToken: "",
+      gdriveUserEmail: "",
+      gdriveCloudModifiedAt: null,
       gdrivePassphrase: "",
       gdriveAutoSync: (typeof localStorage !== "undefined" && localStorage.getItem("wcc_gdrive_auto_sync") === "true") || false,
       gdriveIncludeApiKey: false,
@@ -2963,17 +2965,27 @@ Return ONLY valid JSON:
             ? "✓ 已安全連結 Google Drive（僅授權 appDataFolder 隱藏空間）。"
             : "✓ Connected to Google Drive (appDataFolder scope only).";
           render();
-          // Check if cloud backup is newer than local
+          // Fetch connected Google account email & cloud backup timestamp
+          try {
+            const aboutResp = await fetch("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)", {
+              headers: { Authorization: `Bearer ${state.gdriveAccessToken}` }
+            });
+            if (aboutResp.ok) {
+              const about = await aboutResp.json();
+              state.gdriveUserEmail = about?.user?.emailAddress || about?.user?.displayName || "";
+            }
+          } catch {}
           try {
             const f = await findGdriveSyncFile(state.gdriveAccessToken);
             if (f && f.modifiedTime) {
+              state.gdriveCloudModifiedAt = f.modifiedTime;
               const cloudMs = new Date(f.modifiedTime).getTime();
               const localMs = state.gdriveLastSyncAt ? new Date(state.gdriveLastSyncAt).getTime() : 0;
               if (cloudMs > localMs + 3000) {
                 state.gdriveNewerAvailable = { fileId: f.id, modifiedTime: f.modifiedTime };
-                render();
               }
             }
+            render();
           } catch {}
         }
       });
@@ -3016,6 +3028,7 @@ Return ONLY valid JSON:
         });
         if (!resp.ok) throw new Error(`Upload HTTP ${resp.status}`);
         state.gdriveLastSyncAt = encrypted.updatedAt;
+        state.gdriveCloudModifiedAt = encrypted.updatedAt;
         state.gdriveNewerAvailable = null;
         try { localStorage.setItem("wcc_gdrive_last_sync", encrypted.updatedAt); } catch {}
         if (!silent) {
@@ -3148,8 +3161,10 @@ Return ONLY valid JSON:
             <button class="btn-primary" style="padding:9px;font-size:12px" ${state.gdriveSyncBusy ? 'disabled' : ''} onclick="pushEncryptedGdriveSync(false)">⬆️ ${state.gdriveSyncBusy ? '...' : (zh ? '加密並上傳 (Push)' : 'Encrypt & Push')}</button>
             <button class="btn-secondary" style="padding:9px;font-size:12px" ${state.gdriveSyncBusy ? 'disabled' : ''} onclick="pullEncryptedGdriveSync()">⬇️ ${state.gdriveSyncBusy ? '...' : (zh ? '下載並解密 (Pull)' : 'Pull & Decrypt')}</button>
           </div>
-          <div style="font-size:10px;color:var(--text-muted);margin-bottom:8px">
-            ${zh ? '上次雲端同步：' : 'Last Cloud Sync: '}<b>${state.gdriveLastSyncAt ? new Date(state.gdriveLastSyncAt).toLocaleString() : (zh ? '尚未同步' : 'Never')}</b>
+          <div style="font-size:10px;color:var(--text-muted);margin-bottom:8px;display:flex;flex-direction:column;gap:3px;padding:7px 9px;border-radius:8px;background:var(--bg-sub)">
+            <div>${zh ? '目前登入 Google 帳號：' : 'Google Account: '}<b>${state.gdriveUserEmail || (connected ? (zh ? '已授權連線' : 'Connected') : (zh ? '未連結' : 'Not Connected'))}</b></div>
+            <div>${zh ? '上次本機同步時間：' : 'Last Local Sync: '}<b>${state.gdriveLastSyncAt ? new Date(state.gdriveLastSyncAt).toLocaleString() : (zh ? '尚未同步' : 'Never')}</b></div>
+            <div>${zh ? '雲端加密備份時間：' : 'Cloud Backup Time: '}<b>${state.gdriveCloudModifiedAt ? new Date(state.gdriveCloudModifiedAt).toLocaleString() : (zh ? '尚未偵測' : 'None')}</b></div>
           </div>
           <details style="font-size:11px;color:var(--text-muted);background:var(--bg-sub);padding:8px 10px;border-radius:8px;border:1px solid var(--border-subtle)">
             <summary style="cursor:pointer;font-weight:700;color:var(--text-secondary)">📖 ${zh ? '如何取得免費 Google OAuth Client ID（30 秒設定教學）' : 'How to get a free Google OAuth Client ID'}</summary>
