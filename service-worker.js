@@ -1,4 +1,4 @@
-const CACHE_NAME = "wcc-offline-v10";
+const CACHE_NAME = "wcc-offline-v11";
 const CORE_ASSETS = [
   "./",
   "./index.html",

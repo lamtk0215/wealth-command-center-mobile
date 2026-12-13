@@ -906,6 +906,50 @@
       return state.lang === "en" ? (mapEn[cls] || cls) : (mapZh[cls] || cls);
     }
 
+    function translateInst(inst) {
+      if (!inst || state.lang !== "en") return inst || "";
+      const s = String(inst).trim();
+      const exact = {
+        "友邦保險": "AIA",
+        "周大福人壽": "CTF Life",
+        "富途證券": "Futu Securities",
+        "富達": "Fidelity",
+        "實體資產與其他": "Physical Assets & Other",
+        "恒生銀行": "Hang Seng Bank",
+        "恆生銀行": "Hang Seng Bank",
+        "渣打銀行": "Standard Chartered",
+        "Standard Chartered 渣打": "Standard Chartered",
+        "滙豐銀行": "HSBC",
+        "匯豐銀行": "HSBC",
+        "HSBC 匯豐": "HSBC",
+        "盈透證券": "Interactive Brokers (IBKR)",
+        "長橋證券": "Longbridge",
+        "中銀香港": "BOCHK",
+        "中國銀行": "Bank of China",
+        "BOCHK 中銀香港": "BOCHK",
+        "花旗銀行": "Citibank",
+        "星展銀行": "DBS",
+        "東亞銀行": "BEA",
+        "宏利": "Manulife",
+        "眾安銀行": "ZA Bank",
+        "自置物業": "Self-Owned"
+      };
+      if (exact[s]) return exact[s];
+      if (/hsbc|匯豐|滙豐/i.test(s)) return "HSBC";
+      if (/hang\s*seng|恒生|恆生/i.test(s)) return "Hang Seng Bank";
+      if (/standard\s*chartered|渣打/i.test(s)) return "Standard Chartered";
+      if (/bochk|中銀|中國銀行/i.test(s)) return "BOCHK";
+      if (/citi|花旗/i.test(s)) return "Citibank";
+      if (/dbs|星展/i.test(s)) return "DBS";
+      if (/ibkr|盈透/i.test(s)) return "Interactive Brokers (IBKR)";
+      if (/longbridge|長橋/i.test(s)) return "Longbridge";
+      if (/futu|富途/i.test(s)) return "Futu Securities";
+      if (/aia|友邦/i.test(s)) return "AIA";
+      if (/fidelity|富達/i.test(s)) return "Fidelity";
+      if (/周大福/i.test(s)) return "CTF Life";
+      return s;
+    }
+
     function isFixedDepositRow(r) {
       const c = r.cls || "";
       return c === "定期存款" || c === "Fixed Deposit" || c === "Time Deposit" || (c === "定期/活期" && !!r.mat);
@@ -4077,7 +4121,7 @@ Return ONLY valid JSON:
             <label class="field-label" style="margin-bottom:4px">🏦 ${zh ? '選擇要更新的銀行 / 機構（優先按戶口號碼及幣別比對）' : 'Select Bank / Institution to Update (Maps by Account # & Currency First)'}</label>
             <select class="num-input" style="padding:8px 10px;font-size:12px" onchange="state.scanTargetBank=this.value">
               <option value="__AUTO__" ${(!state.scanTargetBank || state.scanTargetBank==='__AUTO__')?'selected':''}>✨ ${zh ? '自動偵測銀行 / 機構 (Auto-Detect)' : 'Auto-Detect Bank / Institution'}</option>
-              ${uniqueBanks.map(b => `<option value="${b.replace(/"/g,'&quot;')}" ${state.scanTargetBank===b?'selected':''}>🏦 ${b}</option>`).join("")}
+              ${uniqueBanks.map(b => `<option value="${b.replace(/"/g,'&quot;')}" ${state.scanTargetBank===b?'selected':''}>🏦 ${translateInst(b)}</option>`).join("")}
             </select>
           </div>
 
@@ -4962,7 +5006,7 @@ Return ONLY valid JSON:
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:12px;background:var(--bg-sub);gap:8px">
                     <div style="min-width:0;flex:1;cursor:pointer" onclick="openEditModal('${r.id}')">
                       <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.name}</div>
-                      <div style="font-size:11px;color:var(--text-muted)">${r.inst} · ${translateClass(r.cls)} · ${(r.yld * 100).toFixed(2)}%</div>
+                      <div style="font-size:11px;color:var(--text-muted)">${translateInst(r.inst)} · ${translateClass(r.cls)} · ${(r.yld * 100).toFixed(2)}%</div>
                     </div>
                     <div style="text-align:right;flex-shrink:0">
                       <div style="font-size:13px;font-weight:800;color:${r.type==='Liability'?'#EF4444':'var(--text-primary)'}">${r.type==='Liability'?'-':''}${fmtHKD(r.local * r.fx)}</div>
@@ -5901,7 +5945,7 @@ Return ONLY valid JSON:
                       </label>
                       <select class="num-input" style="flex:1;min-width:160px;font-size:11px" onchange="updateScanRow(${idx},'targetId',this.value)">
                         <option value="__NEW__" ${row.targetId==='__NEW__'?'selected':''}>➕ ${state.lang==='zh'?`新增紀錄 (${row.id || getNextRecordId(idx)})`:'Insert New Entry'}</option>
-                        ${state.ledger.map(r => `<option value="${r.id}" ${row.targetId===r.id?'selected':''}>🔄 ${r.id} · ${r.inst} · ${r.name} (${r.ccy})</option>`).join("")}
+                        ${state.ledger.map(r => `<option value="${r.id}" ${row.targetId===r.id?'selected':''}>🔄 ${r.id} · ${translateInst(r.inst)} · ${r.name} (${r.ccy})</option>`).join("")}
                       </select>
                       <button type="button" class="icon-btn danger" style="padding:4px 8px;font-size:11px" onclick="removeScanRow(${idx})">✕</button>
                     </div>
