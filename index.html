@@ -3488,30 +3488,71 @@ Return ONLY valid JSON:
       throw lastErr || new Error("Gemini Vision request failed");
     }
 
-    function findBestMatchingLedgerId(item) {
-      if (item.id && (state.ledger || []).some(r => r.id === item.id)) return item.id;
-      const exact = (state.ledger || []).find(r =>
-        (r.inst || "").trim().toLowerCase() === (item.inst || "").trim().toLowerCase() &&
-        (r.name || "").trim().toLowerCase() === (item.name || "").trim().toLowerCase() &&
-        (r.ccy || "HKD").toUpperCase() === (item.ccy || "HKD").toUpperCase()
+    function normalizeBankKey(inst) {
+      const s = String(inst || "").toLowerCase();
+      if (/hsbc|匯豐|滙豐/.test(s)) return "HSBC";
+      if (/hang\s*seng|恒生|恆生|hase/.test(s)) return "HASE";
+      if (/standard\s*chartered|渣打|\bscb\b/.test(s)) return "SCB";
+      if (/bochk|bank\s*of\s*china|中銀|中國銀行/.test(s)) return "BOCHK";
+      if (/citi|花旗/.test(s)) return "CITI";
+      if (/dbs|星展/.test(s)) return "DBS";
+      if (/ibkr|interactive\s*brokers|盈透/.test(s)) return "IBKR";
+      if (/longbridge|長橋/.test(s)) return "LONGBRIDGE";
+      if (/futu|moomoo|富途/.test(s)) return "FUTU";
+      if (/za\s*bank|眾安/.test(s)) return "ZABANK";
+      if (/mox/.test(s)) return "MOX";
+      return s.replace(/[^a-z0-9\u4e00-\u9fff]/g, "").slice(0, 8);
+    }
+
+    function extractAcctDigits(str) {
+      const m = String(str || "").match(/(?:\*|-|\s|^)(\d{3,4})(?:\D|$)/);
+      return m ? m[1] : "";
+    }
+
+    function findBestMatchingLedgerId(item, usedIds) {
+      const ledger = state.ledger || [];
+      if (item.id && ledger.some(r => r.id === item.id)) return item.id;
+      const itemBank = normalizeBankKey(item.inst);
+      const itemCcy = (item.ccy || "HKD").toUpperCase();
+      const itemDigits = extractAcctDigits(item.acct || item.name);
+      const itemNameL = String(item.acct || item.name || "").toLowerCase();
+      const itemIsTD = isFixedDepositRow(item);
+      const itemIsCash = isCurrentCashRow(item);
+
+      const exact = ledger.find(r =>
+        (!usedIds || !usedIds.has(r.id)) &&
+        normalizeBankKey(r.inst) === itemBank &&
+        (r.name || "").trim().toLowerCase() === itemNameL &&
+        (r.ccy || "HKD").toUpperCase() === itemCcy
       );
       if (exact) return exact.id;
+
       if (item.sym) {
-        const symMatch = (state.ledger || []).find(r => r.sym && r.sym.toUpperCase() === item.sym.toUpperCase() && (r.inst || "").toLowerCase() === (item.inst || "").toLowerCase());
+        const symMatch = ledger.find(r =>
+          (!usedIds || !usedIds.has(r.id)) &&
+          r.sym && r.sym.toUpperCase() === item.sym.toUpperCase() &&
+          normalizeBankKey(r.inst) === itemBank
+        );
         if (symMatch) return symMatch.id;
       }
-      const instL = (item.inst || "").toLowerCase();
-      const nameL = (item.name || "").toLowerCase();
-      const ccyU = (item.ccy || "HKD").toUpperCase();
+
       let bestId = "__NEW__";
       let bestScore = 0;
-      (state.ledger || []).forEach(r => {
+      ledger.forEach(r => {
+        if (usedIds && usedIds.has(r.id)) return;
+        const rBank = normalizeBankKey(r.inst);
+        if (itemBank && rBank && itemBank !== rBank) return; // Strictly compare within the same bank
         let score = 0;
-        if ((r.ccy || "HKD").toUpperCase() === ccyU) score += 2;
-        if (instL && (r.inst || "").toLowerCase().includes(instL.slice(0, 4))) score += 4;
-        if (nameL && (r.name || "").toLowerCase().includes(nameL.slice(0, 5))) score += 3;
-        if (item.cls && r.cls === item.cls) score += 2;
-        if (score >= 6 && score > bestScore) {
+        if (itemBank && rBank === itemBank) score += 5;
+        if ((r.ccy || "HKD").toUpperCase() === itemCcy) score += 3;
+        const rDigits = extractAcctDigits(r.acct || r.name);
+        if (itemDigits && rDigits && itemDigits === rDigits) score += 10;
+        if (itemIsTD && isFixedDepositRow(r)) score += 3;
+        else if (itemIsCash && isCurrentCashRow(r)) score += 3;
+        else if (item.cls && r.cls === item.cls) score += 2;
+        const rNameL = String(r.acct || r.name || "").toLowerCase();
+        if (itemNameL && rNameL && (rNameL.includes(itemNameL.slice(0, 5)) || itemNameL.includes(rNameL.slice(0, 5)))) score += 3;
+        if (score >= 8 && score > bestScore) {
           bestScore = score;
           bestId = r.id;
         }
@@ -3567,6 +3608,7 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
           throw new Error(state.lang === "zh" ? "截圖中未偵測到有效帳戶結餘" : "No account balances detected in screenshot(s)");
         }
         state.scanSource = "Gemini_Vision";
+        const usedIds = new Set();
         state.scanPreviewRows = items.map((it, idx) => {
           const ccy = String(it.currency || it.ccy || "HKD").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
           const acctType = String(it.accountType || "");
@@ -3588,12 +3630,16 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
             mat: "",
             src: "Gemini_Vision"
           };
-          row.targetId = findBestMatchingLedgerId(row);
+          row.targetId = findBestMatchingLedgerId(row, usedIds);
+          if (row.targetId !== "__NEW__") usedIds.add(row.targetId);
+          row.include = row.targetId !== "__NEW__";
           return row;
         });
+        const newCnt = state.scanPreviewRows.filter(r => r.targetId === "__NEW__").length;
+        const updCnt = state.scanPreviewRows.length - newCnt;
         state.notice = state.lang === "zh"
-          ? `📸 已辨識 ${state.scanPreviewRows.length} 筆結餘，請於預覽視窗核對後按「確認更新」。`
-          : `📸 Detected ${state.scanPreviewRows.length} balance(s). Review and click Confirm Update.`;
+          ? `📸 已比對現有戶口：${updCnt} 筆更新結餘${newCnt > 0 ? `，另偵測到 ${newCnt} 個疑似新戶口（預設不勾選，請核對後決定是否加入）` : ""}。`
+          : `📸 Matched ${updCnt} existing account(s)${newCnt > 0 ? ` and detected ${newCnt} new account(s) (unchecked by default for review)` : ""}.`;
       } catch (err) {
         state.notice = (state.lang === "zh" ? "✗ 截圖辨識失敗：" : "✗ Screenshot scan failed: ") + (err.message || err);
       } finally {
@@ -3606,8 +3652,10 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
       if (!Array.isArray(state.scanPreviewRows) || !state.scanPreviewRows[idx]) return;
       if (field === "local") state.scanPreviewRows[idx].local = Math.max(0, cleanImportNumber(val) || 0);
       else if (field === "yldPct") state.scanPreviewRows[idx].yld = Math.max(0, (Number(val) || 0) / 100);
+      else if (field === "include") state.scanPreviewRows[idx].include = !!val;
       else state.scanPreviewRows[idx][field] = val;
-      if (["targetId", "local", "ccy", "type", "yldPct", "status"].includes(field)) render();
+      if (field === "targetId" && val !== "__NEW__") state.scanPreviewRows[idx].include = true;
+      if (["targetId", "local", "ccy", "type", "yldPct", "status", "include"].includes(field)) render();
     }
 
     function removeScanRow(idx) {
@@ -3622,6 +3670,7 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
       let updatedCount = 0, createdCount = 0, newIdOffset = 0;
       const today = new Date().toISOString().slice(0, 10);
       state.scanPreviewRows.forEach((row) => {
+        if (row.include === false) return;
         const fx = FX_MAP[row.ccy] || 1.0;
         const srcTag = row.src || state.scanSource || "Gemini_Vision";
         if (row.targetId && row.targetId !== "__NEW__") {
@@ -5771,6 +5820,8 @@ Return ONLY valid JSON:
             });
             return Object.values(byInst).some(arr => arr.length >= 2 && arr.some(r => r.targetId !== "__NEW__") && arr.some(r => r.targetId === "__NEW__"));
           })();
+          const newAcctRows = state.scanPreviewRows.filter(r => r.targetId === "__NEW__");
+          const includedCount = state.scanPreviewRows.filter(r => r.include !== false).length;
           return `
           <div class="modal-backdrop">
             <div class="modal-box" style="max-width:680px">
@@ -5779,8 +5830,14 @@ Return ONLY valid JSON:
                 <button type="button" onclick="state.scanPreviewRows=null;state.scanSource='';render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
               </div>
               <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px">
-                ${state.lang==='zh' ? '只更新以下配對／新增項目，其餘銀行、券商、退休金、保險、物業及按揭紀錄將完整保留。' : 'Only matched/inserted items below will be updated. All other banks, brokers, property & mortgage records remain untouched.'}
+                ${state.lang==='zh' ? '只更新以下已勾選的配對／新增項目，其餘銀行、券商、退休金、保險、物業及按揭紀錄將完整保留。' : 'Only checked matched/new items below will be applied. All other banks, brokers, property & mortgage records remain untouched.'}
               </div>
+              ${newAcctRows.length > 0 ? `
+                <div style="padding:10px 12px;border-radius:10px;margin-bottom:10px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.55);color:#D97706;font-size:11px;line-height:1.5">
+                  <strong>🆕 ${state.lang==='zh' ? `偵測到 ${newAcctRows.length} 個新戶口（預設不勾選，防止重複新增）：` : `Detected ${newAcctRows.length} New Account(s) (Unchecked by Default):`}</strong>
+                  ${state.lang==='zh' ? '如屬現有戶口，請在下方下拉選單配對至舊紀錄以「只更新數字」；如確屬全新戶口，請勾選左側方格加入。' : 'If this is an existing account, select it in the dropdown below to update numbers only; if it is genuinely new, check its box to insert.'}
+                </div>
+              ` : ""}
               ${hasTransferAlert ? `
                 <div style="padding:10px 12px;border-radius:10px;margin-bottom:10px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.55);color:#D97706;font-size:11px;line-height:1.5">
                   <strong>⚠️ ${state.lang==='zh' ? '同日資金調撥／重複提示：' : 'Same-Day Internal Transfer / Duplicate Notice:'}</strong>
@@ -5790,13 +5847,17 @@ Return ONLY valid JSON:
               <div style="display:flex;flex-direction:column;gap:10px;max-height:55vh;overflow-y:auto;margin-bottom:14px">
                 ${state.scanPreviewRows.map((row, idx) => {
                   const matched = row.targetId && row.targetId !== "__NEW__" ? state.ledger.find(r => r.id === row.targetId) : null;
+                  const isIncluded = row.include !== false;
                   const fx = FX_MAP[row.ccy] || 1.0;
                   const hkdVal = Math.round((Number(row.local) || 0) * fx);
                   const yldPctVal = typeof row.yld === "number" && Number.isFinite(row.yld) ? +(row.yld * 100).toFixed(2) : 0;
                   return `
-                  <div style="padding:10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:8px">
+                  <div style="padding:10px;border-radius:10px;background:var(--bg-sub);border:1px solid ${!isIncluded ? 'rgba(148,163,184,0.3)' : matched ? 'var(--border-subtle)' : 'rgba(245,158,11,0.55)'};opacity:${isIncluded ? '1' : '0.62'};display:flex;flex-direction:column;gap:8px">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
-                      <span class="badge ${matched ? 'badge-blue' : 'badge-emerald'}" style="font-size:10px">${matched ? (state.lang==='zh'?'🔄 更新 Update':'🔄 Update') : (state.lang==='zh'?'➕ 新增 Insert':'➕ Insert')}</span>
+                      <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+                        <input type="checkbox" ${isIncluded ? 'checked' : ''} onchange="updateScanRow(${idx},'include',this.checked)" />
+                        <span class="badge ${matched ? 'badge-blue' : 'badge-gold'}" style="font-size:10px">${matched ? (state.lang==='zh'?'🔄 只更新數字':'🔄 Update Only') : (state.lang==='zh'?'🆕 新戶口 (未配對)':'🆕 New Account')}</span>
+                      </label>
                       <select class="num-input" style="flex:1;min-width:160px;font-size:11px" onchange="updateScanRow(${idx},'targetId',this.value)">
                         <option value="__NEW__" ${row.targetId==='__NEW__'?'selected':''}>➕ ${state.lang==='zh'?`新增紀錄 (${row.id || getNextRecordId(idx)})`:'Insert New Entry'}</option>
                         ${state.ledger.map(r => `<option value="${r.id}" ${row.targetId===r.id?'selected':''}>🔄 ${r.id} · ${r.inst} · ${r.name} (${r.ccy})</option>`).join("")}
