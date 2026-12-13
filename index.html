@@ -3531,7 +3531,8 @@ Return ONLY valid JSON:
         const symMatch = ledger.find(r =>
           (!usedIds || !usedIds.has(r.id)) &&
           r.sym && r.sym.toUpperCase() === item.sym.toUpperCase() &&
-          normalizeBankKey(r.inst) === itemBank
+          normalizeBankKey(r.inst) === itemBank &&
+          (r.ccy || "HKD").toUpperCase() === itemCcy
         );
         if (symMatch) return symMatch.id;
       }
@@ -3542,9 +3543,10 @@ Return ONLY valid JSON:
         if (usedIds && usedIds.has(r.id)) return;
         const rBank = normalizeBankKey(r.inst);
         if (itemBank && rBank && itemBank !== rBank) return; // Strictly compare within the same bank
+        if ((r.ccy || "HKD").toUpperCase() !== itemCcy) return; // Never match accounts with different currencies
         let score = 0;
         if (itemBank && rBank === itemBank) score += 5;
-        if ((r.ccy || "HKD").toUpperCase() === itemCcy) score += 3;
+        score += 3; // Currency matched
         const rDigits = extractAcctDigits(r.acct || r.name);
         if (itemDigits && rDigits && itemDigits === rDigits) score += 10;
         if (itemIsTD && isFixedDepositRow(r)) score += 3;
