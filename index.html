@@ -498,6 +498,9 @@
       techMode: "stock", // "stock" | "goldfx" | "crypto"
       techSearch: "",
       techLoading: false,
+      excludedTechSymbols: [],
+      customTechWatchlist: [],
+      showExcludedTechPanel: false,
       ledger: [],
       tech: JSON.parse(JSON.stringify(TECH_BASE)),
       fxTech: JSON.parse(JSON.stringify(GOLD_FX_TECH_BASE)),
@@ -1052,37 +1055,181 @@
       };
     }
 
+    function inferTechCategory(sym) {
+      const s = String(sym || "").trim().toUpperCase();
+      if (s.endsWith("-USD") || s.endsWith("-USDT") || /^(BTC|ETH|SOL|XRP|DOGE|BNB|ADA)$/.test(s)) return "crypto";
+      if (s.includes("GOLD") || s.includes("XAU") || s.includes("XAG") || s.includes("/") || s.endsWith("=X")) return "gold_fx";
+      return "equity";
+    }
+
+    function normalizeTechSymbol(raw) {
+      let s = String(raw || "").trim().toUpperCase();
+      if (!s) return "";
+      if (/^\d{4,5}$/.test(s)) return s.padStart(4, "0") + ".HK";
+      if (/^(BTC|ETH|SOL|XRP|DOGE|BNB|ADA)$/.test(s)) return s + "-USD";
+      return s;
+    }
+
+    function isSymbolInWatchlist(sym) {
+      const s = String(sym || "").toUpperCase();
+      return (state.customTechWatchlist || []).some(w => (w.symbol || "").toUpperCase() === s);
+    }
+
+    function isSymbolHeldInLedger(sym) {
+      const s = String(sym || "").toUpperCase();
+      return (state.ledger || []).some(r => r.type === "Asset" && r.sym && r.sym.trim().toUpperCase() === s && !isCurrentCashRow(r) && !isFixedDepositRow(r));
+    }
+
+    function getTechBucketByCategory(cat) {
+      if (cat === "crypto") return state.cryptoTech;
+      if (cat === "gold_fx") return state.fxTech;
+      return state.tech;
+    }
+
+    function removeTechTracking(sym) {
+      const s = String(sym || "").toUpperCase();
+      // Remove from custom watchlist if present
+      state.customTechWatchlist = (state.customTechWatchlist || []).filter(w => (w.symbol || "").toUpperCase() !== s);
+      // Remove temporary lookup flag
+      [state.tech, state.fxTech, state.cryptoTech].forEach(arr => {
+        arr.forEach(x => {
+          if (x.sym.toUpperCase() === s) { x.userAdded = false; x.tempLookup = false; }
+        });
+      });
+      // If it's a held asset or base item, add to excludedTechSymbols (NEVER touches state.ledger!)
+      if (!state.excludedTechSymbols.includes(s)) {
+        state.excludedTechSymbols.push(s);
+      }
+      saveVaultData();
+      state.notice = state.lang === "zh"
+        ? `✓ 已從技術分析移除 ${s}，不影響帳本持倉與淨值。`
+        : `✓ Removed ${s} from Technical Analysis (ledger holdings unaffected).`;
+      render();
+    }
+
+    function restoreTechSymbol(sym) {
+      const s = String(sym || "").toUpperCase();
+      state.excludedTechSymbols = (state.excludedTechSymbols || []).filter(x => x !== s);
+      if (state.excludedTechSymbols.length === 0) state.showExcludedTechPanel = false;
+      saveVaultData();
+      state.notice = state.lang === "zh" ? `↺ 已還原追蹤 ${s}。` : `↺ Restored ${s} to Technical Analysis.`;
+      render();
+    }
+
+    function restoreAllExcludedTech() {
+      const cnt = (state.excludedTechSymbols || []).length;
+      state.excludedTechSymbols = [];
+      state.showExcludedTechPanel = false;
+      saveVaultData();
+      state.notice = state.lang === "zh" ? `↺ 已還原全部 ${cnt} 項隱藏追蹤標的。` : `↺ Restored all ${cnt} hidden symbol(s).`;
+      render();
+    }
+
+    function addToCustomWatchlist(sym) {
+      const s = String(sym || "").toUpperCase();
+      const cat = inferTechCategory(s);
+      const bucket = getTechBucketByCategory(cat);
+      const item = bucket.find(x => x.sym.toUpperCase() === s);
+      state.excludedTechSymbols = (state.excludedTechSymbols || []).filter(x => x !== s);
+      const existing = (state.customTechWatchlist || []).find(w => (w.symbol || "").toUpperCase() === s);
+      if (!existing) {
+        state.customTechWatchlist.push({
+          symbol: s,
+          category: cat,
+          entryPrice: item ? item.entry : undefined,
+          iv: item ? (item.iv !== undefined ? item.iv : item.vol) : undefined,
+          sl: item ? item.sl : undefined,
+          tp: item ? item.tp : undefined
+        });
+      }
+      if (item) { item.tempLookup = false; item.userAdded = true; }
+      saveVaultData();
+      state.notice = state.lang === "zh"
+        ? `✓ 已將 ${s} 加入本機追蹤清單（不影響帳本持倉）。`
+        : `✓ Added ${s} to your local Watchlist (ledger unaffected).`;
+      render();
+    }
+
+    function renderExcludedTechBar() {
+      const list = state.excludedTechSymbols || [];
+      if (!list.length) return "";
+      const zh = state.lang === "zh";
+      return `
+        <div style="margin-bottom:10px">
+          <button class="icon-btn" style="font-size:11px;padding:4px 9px;border-color:rgba(245,158,11,0.5);color:#D97706" onclick="state.showExcludedTechPanel=!state.showExcludedTechPanel;render()">
+            👁️ ${zh ? `已隱藏持倉 (${list.length}) · 點擊還原` : `Hidden (${list.length}) · Restore`}
+          </button>
+          ${state.showExcludedTechPanel ? `
+            <div style="margin-top:6px;padding:10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle);display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+              ${list.map(sym => `
+                <button class="icon-btn" style="font-size:11px;padding:4px 8px" onclick="restoreTechSymbol('${sym}')">↺ ${sym}</button>
+              `).join("")}
+              <button class="btn-primary" style="font-size:11px;padding:4px 10px;margin-left:auto" onclick="restoreAllExcludedTech()">${zh ? '全部還原' : 'Restore All'}</button>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
     function getActiveTechList() {
-      if (state.techMode === "goldfx" || state.techMode === "fx") return state.fxTech;
-      if (state.techMode === "crypto") return state.cryptoTech;
-      // Strict dynamic binding: ONLY show tradable equity/ETF/bond tickers held in the active profile (plus explicit user lookups)
+      const excluded = new Set((state.excludedTechSymbols || []).map(s => s.toUpperCase()));
+      const activeCat = state.techMode === "crypto" ? "crypto" : ((state.techMode === "goldfx" || state.techMode === "fx") ? "gold_fx" : "equity");
+      const bucket = getTechBucketByCategory(activeCat);
+
+      // Ensure customWatchlist items for this category exist in bucket
+      (state.customTechWatchlist || []).filter(w => w.category === activeCat).forEach(w => {
+        const sym = (w.symbol || "").toUpperCase();
+        if (!sym || excluded.has(sym)) return;
+        let item = bucket.find(x => x.sym.toUpperCase() === sym);
+        if (!item) {
+          const hint = TECH_FALLBACK_HINTS[sym];
+          const estPx = w.entryPrice || (hint ? hint.price : (sym.endsWith(".HK") ? 50.0 : 100.0));
+          const ivVal = w.iv || (hint ? hint.iv : (activeCat === "crypto" ? 58.0 : 24.0));
+          item = {
+            sym, price: estPx, entry: w.entryPrice || estPx,
+            high52w: +(estPx * 1.15).toFixed(2), chg: hint ? hint.chg : 0.0,
+            sup: +(estPx * 0.94).toFixed(2), res: +(estPx * 1.07).toFixed(2),
+            trend: hint ? hint.trend : "Sideways", rsi: hint ? hint.rsi : 52.0,
+            vol: ivVal, iv: ivVal, sl: w.sl, tp: w.tp, yld: "0.00%", val: 0, userAdded: true,
+            patternZh: "自訂追蹤 · 可調整買入價與 IV", patternEn: "Custom Watchlist · Editable Entry & IV",
+            macroZh: `已儲存於本機追蹤清單（IV ${ivVal}%），可即時計算 1 個月預測波幅與盈虧比。`,
+            macroEn: `Saved in your local Watchlist (IV ${ivVal}%). Adjust Entry/IV to recalculate 1M cone & R/R.`
+          };
+          bucket.push(item);
+        } else {
+          if (w.entryPrice !== undefined) item.entry = w.entryPrice;
+          if (w.iv !== undefined) { item.iv = w.iv; item.vol = w.iv; }
+          if (w.sl !== undefined) item.sl = w.sl;
+          if (w.tp !== undefined) item.tp = w.tp;
+        }
+      });
+
+      if (activeCat === "gold_fx" || activeCat === "crypto") {
+        return bucket.filter(x => !excluded.has(x.sym.toUpperCase()));
+      }
+
+      // Equity/ETF tab: held ledger tickers + custom equity watchlist + temporary lookups, minus excluded
       const heldSyms = new Set();
       (state.ledger || []).forEach(r => {
         if (r.type === "Asset" && r.sym && !r.sym.startsWith("TD-") && !isCurrentCashRow(r) && !isFixedDepositRow(r)) {
           const s = r.sym.trim().toUpperCase();
-          if (s && !s.includes("GOLD") && !s.includes("XAU") && !s.includes("XAG") && !s.endsWith("-USD")) {
-            heldSyms.add(s);
-          }
+          if (s && inferTechCategory(s) === "equity") heldSyms.add(s);
         }
       });
-      // Ensure every held ticker has an analysis entry in state.tech
       heldSyms.forEach(sym => {
+        if (excluded.has(sym)) return;
         if (!state.tech.some(x => x.sym.toUpperCase() === sym)) {
           const row = state.ledger.find(r => (r.sym || "").toUpperCase() === sym);
           const hint = TECH_FALLBACK_HINTS[sym];
           const estPx = hint ? hint.price : (sym.endsWith(".HK") ? 50.0 : 100.0);
           state.tech.push({
-            sym,
-            price: estPx,
-            entry: hint ? hint.entry : estPx,
+            sym, price: estPx, entry: hint ? hint.entry : estPx,
             high52w: hint ? hint.high52w : +(estPx * 1.15).toFixed(2),
             chg: hint ? hint.chg : 0.0,
             sup: hint ? hint.sup : +(estPx * 0.94).toFixed(2),
             res: hint ? hint.res : +(estPx * 1.07).toFixed(2),
-            trend: hint ? hint.trend : "Sideways",
-            rsi: hint ? hint.rsi : 52.0,
-            vol: hint ? hint.vol : 22.0,
-            iv: hint ? hint.iv : 22.0,
+            trend: hint ? hint.trend : "Sideways", rsi: hint ? hint.rsi : 52.0,
+            vol: hint ? hint.vol : 22.0, iv: hint ? hint.iv : 22.0,
             yld: row ? ((row.yld || 0) * 100).toFixed(2) + "%" : "0.00%",
             val: row ? row.local * row.fx : 0,
             patternZh: hint ? hint.patternZh : "持倉追蹤 · 可自訂買入價與 IV",
@@ -1092,26 +1239,26 @@
           });
         }
       });
-      return state.tech.filter(x => heldSyms.has(x.sym.toUpperCase()) || x.userAdded);
+      return state.tech.filter(x => {
+        const s = x.sym.toUpperCase();
+        if (excluded.has(s)) return false;
+        return heldSyms.has(s) || isSymbolInWatchlist(s) || x.tempLookup || x.userAdded;
+      });
     }
 
-    async function lookupTechTicker(inputId) {
-      const el = document.getElementById(inputId);
-      let raw = (el ? el.value : state.techSearch || "").trim().toUpperCase();
-      if (!raw) return;
-      if (/^\d{4,5}$/.test(raw)) raw = raw.padStart(4, "0") + ".HK";
-      state.techSearch = raw;
-      const targetList = state.techMode === "crypto" ? state.cryptoTech : (state.techMode === "goldfx" ? state.fxTech : state.tech);
+    async function lookupSingleTechTicker(rawSym, autoWatch = false) {
+      const raw = normalizeTechSymbol(rawSym);
+      if (!raw) return null;
+      const cat = inferTechCategory(raw);
+      const targetList = getTechBucketByCategory(cat);
+      // Un-exclude if user explicitly searches for it
+      state.excludedTechSymbols = (state.excludedTechSymbols || []).filter(s => s !== raw);
       const existing = targetList.find(x => x.sym.toUpperCase() === raw);
       if (existing) {
-        existing.userAdded = true;
-        state.expandedTechSym = existing.sym;
-        state.notice = state.lang === "zh" ? `✓ 已顯示 ${existing.sym} 技術與 1 個月波幅分析。` : `✓ Showing technical & 1M range analysis for ${existing.sym}.`;
-        render();
-        return;
+        if (autoWatch) addToCustomWatchlist(raw);
+        else if (!isSymbolHeldInLedger(raw) && !isSymbolInWatchlist(raw)) existing.tempLookup = true;
+        return { sym: raw, cat };
       }
-      state.techLoading = true;
-      render();
       let px = null, high52 = null, chg1m = 0, sup = null, res = null, rsi = 52.5, iv = 28.0;
       try {
         const yUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(raw)}?range=2mo&interval=1d`;
@@ -1146,27 +1293,53 @@
         }
       } catch (e) { /* fallback below */ }
       if (px === null) {
-        px = raw.endsWith(".HK") ? 48.5 : (raw.includes("BTC") ? 96000 : 125.0);
+        const hint = TECH_FALLBACK_HINTS[raw];
+        px = hint ? hint.price : (raw.endsWith(".HK") ? 48.5 : (cat === "crypto" ? 50000 : 125.0));
         sup = +(px * 0.93).toFixed(2);
         res = +(px * 1.08).toFixed(2);
         high52 = +(px * 1.18).toFixed(2);
         chg1m = 1.4;
-        iv = raw.includes("-USD") ? 58.0 : 28.0;
+        iv = cat === "crypto" ? 58.0 : 28.0;
       }
       const trend = chg1m > 2 ? "Bullish" : chg1m < -2 ? "Bearish" : "Sideways";
       const newItem = {
         sym: raw, price: px, entry: px, high52w: high52, chg: chg1m,
-        sup, res, trend, rsi, vol: iv, iv, yld: "0.00%", val: 0, userAdded: true,
+        sup, res, trend, rsi, vol: iv, iv, yld: "0.00%", val: 0,
+        tempLookup: !autoWatch, userAdded: autoWatch,
         patternZh: trend === "Bullish" ? "即時查詢 · 偏強趨勢" : trend === "Bearish" ? "即時查詢 · 回調測試支持" : "即時查詢 · 區間震盪",
         patternEn: trend === "Bullish" ? "Live Lookup · Bullish" : trend === "Bearish" ? "Live Lookup · Testing Support" : "Live Lookup · Range-Bound",
-        macroZh: `已載入 ${raw} 技術指標與 1 個月預測高低波幅（IV ${iv}%）。您可手動修改 IV% 或買入價即時重算。`,
-        macroEn: `Loaded ${raw} technicals & 1M expected volatility cone (IV ${iv}%). Edit IV% or Entry to recalculate.`
+        macroZh: `已載入 ${raw} 技術指標與 1 個月預測高低波幅（IV ${iv}%）。點擊「＋ 加入追蹤清單」可永久保留。`,
+        macroEn: `Loaded ${raw} technicals & 1M expected cone (IV ${iv}%). Tap '+ Watchlist' to save permanently.`
       };
       targetList.unshift(newItem);
+      if (autoWatch) addToCustomWatchlist(raw);
+      return { sym: raw, cat };
+    }
+
+    async function lookupTechTicker(inputId) {
+      const el = document.getElementById(inputId);
+      const rawInput = (el ? el.value : state.techSearch || "").trim();
+      if (!rawInput) return;
+      const tokens = rawInput.split(/[,，;]+/).map(s => s.trim()).filter(Boolean);
+      if (!tokens.length) return;
+      const isBatch = tokens.length > 1;
+      state.techLoading = true;
+      render();
+      let lastRes = null;
+      const addedSyms = [];
+      for (const tok of tokens) {
+        const res = await lookupSingleTechTicker(tok, isBatch);
+        if (res) { lastRes = res; addedSyms.push(res.sym); }
+      }
       state.techLoading = false;
-      state.expandedTechSym = raw;
       if (el) el.value = "";
-      state.notice = state.lang === "zh" ? `✓ 已加入 ${raw} 並完成 1 個月波幅與技術分析。` : `✓ Added ${raw} with 1M volatility & technical analysis.`;
+      if (lastRes) {
+        state.techMode = lastRes.cat === "crypto" ? "crypto" : (lastRes.cat === "gold_fx" ? "goldfx" : "stock");
+        state.expandedTechSym = lastRes.sym;
+        state.notice = state.lang === "zh"
+          ? (isBatch ? `✓ 已批次加入追蹤 ${addedSyms.join("、")}。` : `✓ 已載入 ${lastRes.sym} 臨時查詢分析，可按「＋ 加入追蹤清單」保存。`)
+          : (isBatch ? `✓ Batch-added ${addedSyms.join(", ")} to Watchlist.` : `✓ Loaded ${lastRes.sym} preview. Tap '+ Watchlist' to save.`);
+      }
       render();
     }
 
@@ -1178,6 +1351,15 @@
       if (!isNaN(num)) {
         item[field] = num;
         if (field === "iv") item.vol = num;
+        // Persist edits if symbol is in customTechWatchlist
+        const w = (state.customTechWatchlist || []).find(c => (c.symbol || "").toUpperCase() === sym.toUpperCase());
+        if (w) {
+          if (field === "entry") w.entryPrice = num;
+          if (field === "iv") w.iv = num;
+          if (field === "sl") w.sl = num;
+          if (field === "tp") w.tp = num;
+          saveVaultData();
+        }
         render();
       }
     }
@@ -1959,6 +2141,10 @@
     }
 
     function showTechTip(e, idx) {
+      if (e && e.target && e.target.closest && e.target.closest("input,select,button")) {
+        hideTip();
+        return;
+      }
       const list = getActiveTechList();
       const x = list[idx];
       if (!x) return;
@@ -2155,7 +2341,9 @@
         monthlyFixedIncomesHkd: state.monthlyFixedIncomesHkd,
         monthlyExpensesHkd: state.monthlyExpensesHkd,
         lastSnapshot: state.lastSnapshot,
-        geminiApiKey: state.geminiApiKey || ""
+        geminiApiKey: state.geminiApiKey || "",
+        excludedTechSymbols: state.excludedTechSymbols || [],
+        customTechWatchlist: state.customTechWatchlist || []
       });
       _saveChain = _saveChain.then(async () => {
         try {
@@ -2180,6 +2368,9 @@
     function clearMemoryState() {
       state.authed = false;
       state.geminiApiKey = "";
+      state.excludedTechSymbols = [];
+      state.customTechWatchlist = [];
+      state.showExcludedTechPanel = false;
       state.scanPreviewRows = null;
       state.scanSource = "";
       state.username = "";
@@ -3165,6 +3356,9 @@ Return ONLY valid JSON:
         state.monthlyExpensesHkd = Array.isArray(loaded.monthlyExpensesHkd) && loaded.monthlyExpensesHkd.length === 12 ? loaded.monthlyExpensesHkd : null;
         state.lastSnapshot = loaded.lastSnapshot || null;
         state.geminiApiKey = typeof loaded.geminiApiKey === "string" ? loaded.geminiApiKey : "";
+        state.excludedTechSymbols = Array.isArray(loaded.excludedTechSymbols) ? loaded.excludedTechSymbols : [];
+        state.customTechWatchlist = Array.isArray(loaded.customTechWatchlist) ? loaded.customTechWatchlist : [];
+        state.showExcludedTechPanel = false;
         try {
           const legacyKey = localStorage.getItem("wcc_gemini_key_v1");
           if (legacyKey && !state.geminiApiKey) state.geminiApiKey = legacyKey; // migrate into encrypted vault
@@ -3537,9 +3731,10 @@ Return ONLY valid JSON:
                 </div>
               </div>
               <div style="display:flex;gap:6px">
-                <input id="mTechSearch" class="num-input" style="flex:1;padding:8px 10px;font-size:12px" placeholder="${zh ? '輸入股票代號 (如 0700、AAPL、NVDA)' : 'Enter ticker (e.g. 0700.HK, AAPL)'}" onkeydown="if(event.key==='Enter') lookupTechTicker('mTechSearch')" />
-                <button class="btn-primary" style="padding:8px 12px;font-size:12px;flex-shrink:0" onclick="lookupTechTicker('mTechSearch')">${state.techLoading ? '⏳' : (zh ? '分析' : 'Go')}</button>
+                <input id="mTechSearch" class="num-input" style="flex:1;padding:8px 10px;font-size:12px" placeholder="${zh ? '輸入代號 (如 0700、AAPL、BTC-USD；可逗號批次)' : 'Enter ticker(s) (e.g. AAPL, 2800.HK)'}" onkeydown="if(event.key==='Enter') lookupTechTicker('mTechSearch')" />
+                <button class="btn-primary" style="padding:8px 12px;font-size:12px;flex-shrink:0" onclick="lookupTechTicker('mTechSearch')">${state.techLoading ? '⏳' : (zh ? '查詢分析' : 'Analyze')}</button>
               </div>
+              ${renderExcludedTechBar()}
             </div>
             ${techList.length === 0 ? `
               <div class="m-card" style="text-align:center;padding:22px 16px;color:var(--text-muted);font-size:12px;line-height:1.6">
@@ -3553,21 +3748,32 @@ Return ONLY valid JSON:
               const rr = calcRR(x.entry, sl, tp);
               const dd = (x.high52w && x.high52w > 0) ? (((x.price - x.high52w) / x.high52w) * 100).toFixed(1) : "0.0";
               const cone = calc1MRange(x);
+              const inWatch = isSymbolInWatchlist(x.sym);
+              const isTemp = x.tempLookup && !inWatch && !isSymbolHeldInLedger(x.sym);
               return `
                 <div class="m-card" style="cursor:pointer" onclick="state.expandedTechSym=state.expandedTechSym==='${x.sym}'?'':'${x.sym}';render()">
-                  <div style="display:flex;justify-content:space-between;align-items:center">
-                    <div>
-                      <div style="display:flex;align-items:center;gap:6px">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px">
+                    <div style="min-width:0">
+                      <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
                         <span style="font-size:16px;font-weight:800">${x.sym}</span>
                         <span class="badge ${x.trend==='Bullish'?'badge-emerald':x.trend==='Bearish'?'badge-coral':'badge-blue'}">${x.trend}</span>
+                        ${isTemp ? `<span class="badge badge-gold" style="font-size:9px">${zh ? '臨時查詢' : 'Temp'}</span>` : (inWatch ? `<span class="badge badge-emerald" style="font-size:9px">✓ ${zh ? '追蹤中' : 'Watching'}</span>` : '')}
                       </div>
                       <div style="font-size:11px;color:var(--text-muted);margin-top:2px">📌 ${zh ? (x.patternZh || x.trend) : (x.patternEn || x.trend)}</div>
                     </div>
-                    <div style="text-align:right">
-                      <div style="font-size:16px;font-weight:800">${x.price}</div>
-                      <div style="font-size:11px;font-weight:700;color:${x.chg>=0?'#10B981':'#EF4444'}">1M: ${x.chg>=0?'+':''}${x.chg}% ${isOpen ? '▲' : '▼'}</div>
+                    <div style="display:flex;align-items:flex-start;gap:6px;flex-shrink:0">
+                      <div style="text-align:right">
+                        <div style="font-size:16px;font-weight:800">${x.price}</div>
+                        <div style="font-size:11px;font-weight:700;color:${x.chg>=0?'#10B981':'#EF4444'}">1M: ${x.chg>=0?'+':''}${x.chg}% ${isOpen ? '▲' : '▼'}</div>
+                      </div>
+                      <button type="button" class="icon-btn" style="padding:3px 6px;font-size:11px;color:var(--text-muted)" title="${zh ? '移除追蹤（不影響帳本持倉）' : 'Remove from Watchlist'}" onclick="event.stopPropagation();removeTechTracking('${x.sym}')">✕</button>
                     </div>
                   </div>
+                  ${isTemp ? `
+                    <div style="margin-top:8px" onclick="event.stopPropagation()">
+                      <button type="button" class="btn-primary" style="width:100%;padding:7px;font-size:12px" onclick="addToCustomWatchlist('${x.sym}')">＋ ${zh ? '加入追蹤清單' : 'Add to Watchlist'}</button>
+                    </div>
+                  ` : ''}
                   <!-- Concise 1M Expected Volatility Range (App 3 Cone 68%) + Est. Days to Target -->
                   <div style="margin-top:8px;padding:6px 9px;border-radius:8px;background:var(--bg-sub);display:flex;flex-direction:column;gap:4px;font-size:11px">
                     <div style="display:flex;justify-content:space-between;align-items:center">
@@ -4195,10 +4401,11 @@ Return ONLY valid JSON:
                 <button class="seg-btn ${state.techMode==='crypto'?'active':''}" onclick="state.techMode='crypto';render()">${state.lang==='zh'?'加密貨幣 Crypto':'Crypto'}</button>
               </div>
             </div>
-            <div style="display:flex;gap:8px;margin-bottom:14px;max-width:480px">
-              <input id="dTechSearch" class="num-input" style="flex:1" placeholder="${state.lang==='zh'?'輸入股票/幣種代號 (如 0700、AAPL、NVDA、BTC-USD)':'Enter ticker (e.g. 0700.HK, AAPL, BTC-USD)'}" onkeydown="if(event.key==='Enter') lookupTechTicker('dTechSearch')" />
+            <div style="display:flex;gap:8px;margin-bottom:10px;max-width:560px;flex-wrap:wrap">
+              <input id="dTechSearch" class="num-input" style="flex:1;min-width:220px" placeholder="${state.lang==='zh'?'輸入股票/幣種代號 (如 0700、AAPL、NVDA、BTC-USD；支援逗號批次)':'Enter ticker(s) (e.g. 0700.HK, AAPL, BTC-USD)'}" onkeydown="if(event.key==='Enter') lookupTechTicker('dTechSearch')" />
               <button class="btn-primary" onclick="lookupTechTicker('dTechSearch')">${state.techLoading ? '⏳' : (state.lang==='zh'?'查詢分析':'Analyze')}</button>
             </div>
+            ${renderExcludedTechBar()}
             <div class="grid-row3">
               ${getActiveTechList().length === 0 ? `
                 <div class="card" style="grid-column:1 / -1;text-align:center;padding:30px 20px;color:var(--text-muted);font-size:13px;line-height:1.7">
@@ -4215,18 +4422,29 @@ Return ONLY valid JSON:
                 const pnlPct = x.entry > 0 ? (((x.price - x.entry) / x.entry) * 100).toFixed(2) : "0.00";
                 const step = x.price < 1 ? 0.0005 : x.price > 500 ? 1 : x.price > 50 ? 0.2 : 0.01;
                 const cone = calc1MRange(x);
+                const inWatch = isSymbolInWatchlist(x.sym);
+                const isTemp = x.tempLookup && !inWatch && !isSymbolHeldInLedger(x.sym);
                 return `
                   <div class="card" style="cursor:pointer" onmousemove="showTechTip(event,${idx})" onmouseleave="hideTip()">
                     <div class="card-header">
-                      <div style="display:flex;align-items:center;gap:8px">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                         <span style="font-size:15px;font-weight:800">${x.sym}</span>
                         <span class="badge ${x.trend==='Bullish'?'badge-emerald':x.trend==='Bearish'?'badge-coral':'badge-blue'}">${x.trend}</span>
+                        ${isTemp ? `<span class="badge badge-gold" style="font-size:9px">${state.lang==='zh'?'臨時查詢':'Temp'}</span>` : (inWatch ? `<span class="badge badge-emerald" style="font-size:9px">✓ ${state.lang==='zh'?'追蹤中':'Watching'}</span>` : '')}
                       </div>
-                      <div class="text-right">
-                        <div style="font-size:15px;font-weight:800">${x.price}</div>
-                        <div style="font-size:11px;color:${x.chg>=0?'#10B981':'#EF4444'}">${x.chg>=0?'+':''}${x.chg}% (${state.lang==='zh'?'過去1個月':'1M'})</div>
+                      <div style="display:flex;align-items:flex-start;gap:8px">
+                        <div class="text-right">
+                          <div style="font-size:15px;font-weight:800">${x.price}</div>
+                          <div style="font-size:11px;color:${x.chg>=0?'#10B981':'#EF4444'}">${x.chg>=0?'+':''}${x.chg}% (${state.lang==='zh'?'過去1個月':'1M'})</div>
+                        </div>
+                        <button type="button" class="icon-btn" style="padding:3px 7px;font-size:11px;color:var(--text-muted)" title="${state.lang==='zh'?'移除追蹤（不影響帳本持倉）':'Remove Tracking'}" onclick="event.stopPropagation();removeTechTracking('${x.sym}')">✕</button>
                       </div>
                     </div>
+                    ${isTemp ? `
+                      <div style="margin-bottom:10px" onclick="event.stopPropagation()">
+                        <button type="button" class="btn-primary" style="width:100%;padding:6px;font-size:12px" onclick="addToCustomWatchlist('${x.sym}')">＋ ${state.lang==='zh'?'加入追蹤清單':'Add to Watchlist'}</button>
+                      </div>
+                    ` : ''}
 
                     <div style="margin:10px 0 12px">
                       <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-bottom:6px">
