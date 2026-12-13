@@ -402,18 +402,8 @@
       { id: "REC-010", type: "Asset", inst: "Exchange Demo", cls: "加密貨幣 Crypto", sym: "BTC-USD", name: "Sample Crypto Allocation", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" }
     ];
 
-    // Dynamic technical analysis store — populated strictly from active vault holdings (zero hardcoded default tickers)
+    // Dynamic technical analysis store — populated strictly from active vault holdings + live 3M OHLCV (zero dummy 100/50 fallbacks)
     const TECH_BASE = [];
-    const TECH_FALLBACK_HINTS = {
-      "2800.HK": { price: 20.45, entry: 20.00, high52w: 22.80, chg: +2.4, sup: 19.60, res: 21.30, trend: "Bullish", rsi: 58.5, vol: 21.0, iv: 21.0,
-        patternZh: "大市指數 ETF · 區間整固", patternEn: "Broad HK Index ETF · Range Consolidation",
-        macroZh: "按帳本持倉自動追蹤 1 個月支持位、阻力位與 IV 波幅區間，可自行調整買入價與 IV%。",
-        macroEn: "Auto-tracked from your active holdings with 1M support/resistance & IV volatility cone." },
-      "SPY": { price: 585.0, entry: 575.0, high52w: 610.0, chg: +1.8, sup: 565.0, res: 605.0, trend: "Bullish", rsi: 60.2, vol: 16.5, iv: 16.5,
-        patternZh: "美股大盤 ETF · 穩步上行", patternEn: "Broad US Index ETF · Steady Uptrend",
-        macroZh: "按帳本持倉自動追蹤 1 個月支持位、阻力位與 IV 波幅區間，可自行調整買入價與 IV%。",
-        macroEn: "Auto-tracked from your active holdings with 1M support/resistance & IV volatility cone." }
-    };
 
     const FX_TECH_BASE = [
       { sym: "USD/HKD", price: 7.782, entry: 7.775, high52w: 7.848, chg: +0.12, sup: 7.752, res: 7.810, trend: "Sideways", rsi: 51.0, vol: 1.2, yld: "4.85%", val: 10000,
@@ -1055,6 +1045,266 @@
       };
     }
 
+    function toYahooSymbol(rawSym) {
+      const s = String(rawSym || "").trim().toUpperCase();
+      if (!s) return "";
+      // 5-digit HK tickers like 03110.HK -> 3110.HK (preserve 4-digit codes like 0700.HK, 2018.HK)
+      if (/^0\d{4}\.HK$/.test(s)) return s.slice(1);
+      if (/^0\d{4}$/.test(s)) return s.slice(1) + ".HK";
+      if (/^\d{4}$/.test(s)) return s + ".HK";
+      if (s === "GOLD" || s === "GOLD-MACE" || s === "XAUUSD") return "GC=F";
+      if (s === "SILVER" || s === "XAGUSD") return "SI=F";
+      if (/^[A-Z]{3}\/[A-Z]{3}$/.test(s)) return s.replace("/", "") + "=X";
+      if (/^(BTC|ETH|SOL|XRP|DOGE|BNB|ADA)$/.test(s)) return s + "-USD";
+      return s;
+    }
+
+    function getLedgerCostAndPrice(sym) {
+      const normTarget = toYahooSymbol(sym);
+      const rawU = String(sym || "").trim().toUpperCase();
+      const row = (state.ledger || []).find(r => {
+        if (!r.sym) return false;
+        const rs = r.sym.trim().toUpperCase();
+        return rs === rawU || toYahooSymbol(rs) === normTarget;
+      });
+      if (!row) return { unitCost: null, marketPrice: null, row: null };
+      const unitCost = Number(row.unitCost) > 0 ? Number(row.unitCost) : null;
+      const marketPrice = Number(row.marketPrice) > 0 ? Number(row.marketPrice) : null;
+      return { unitCost, marketPrice, row };
+    }
+
+    function computeTechMetricsFromCandles(closes, highs, lows, metaHigh52w) {
+      const n = closes.length;
+      const px = closes[n - 1];
+      const dec = px < 2 ? 4 : px < 50 ? 2 : px < 500 ? 2 : 1;
+      const rnd = (v) => +Number(v).toFixed(dec);
+      const prev22 = closes[Math.max(0, n - 22)];
+      const chg1m = prev22 > 0 ? +(((px - prev22) / prev22) * 100).toFixed(2) : 0;
+
+      // 20-day EMA
+      const k = 2 / (20 + 1);
+      let ema20 = closes[0];
+      for (let i = 1; i < n; i++) ema20 = closes[i] * k + ema20 * (1 - k);
+
+      // 14-day RSI
+      let gains = 0, losses = 0;
+      const rsiStart = Math.max(1, n - 14);
+      for (let i = rsiStart; i < n; i++) {
+        const d = closes[i] - closes[i - 1];
+        if (d > 0) gains += d; else losses -= d;
+      }
+      const rsi = losses === 0 ? 75.0 : +(100 - (100 / (1 + (gains / losses)))).toFixed(1);
+
+      // 14-day ATR
+      const trs = [];
+      for (let i = 1; i < n; i++) {
+        const h = highs[i] ?? closes[i], l = lows[i] ?? closes[i], pc = closes[i - 1];
+        trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+      }
+      const atrSlice = trs.slice(-14);
+      const atr = atrSlice.length ? (atrSlice.reduce((a, b) => a + b, 0) / atrSlice.length) : px * 0.02;
+
+      // Annualized realized volatility (IV%)
+      const rets = [];
+      for (let i = 1; i < n; i++) if (closes[i - 1] > 0 && closes[i] > 0) rets.push(Math.log(closes[i] / closes[i - 1]));
+      const mean = rets.length ? rets.reduce((a, b) => a + b, 0) / rets.length : 0;
+      const variance = rets.length > 1 ? rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length - 1) : 0;
+      let iv = +(Math.sqrt(variance * 252) * 100).toFixed(1);
+      if (!isFinite(iv) || iv < 1) iv = 18.0;
+
+      // 20-day Swing Low (Support) & Swing High (Resistance)
+      const recentLows = lows.slice(-20).filter(v => v > 0);
+      const recentHighs = highs.slice(-20).filter(v => v > 0);
+      const sup = rnd(recentLows.length ? Math.min(...recentLows) : px - 1.5 * atr);
+      const res = rnd(recentHighs.length ? Math.max(...recentHighs) : px + 2.0 * atr);
+      const high52w = rnd(metaHigh52w || Math.max(...highs.filter(v => v > 0), res));
+
+      // Quantitative SL & TP: SL = max(20D Swing Low, Price - 1.5*ATR), TP = min(Resistance, Price + 2.5*ATR)
+      let sl = Math.max(sup, px - 1.5 * atr);
+      if (sl >= px) sl = px - 1.5 * atr;
+      let tp = res > px ? Math.min(res, px + 2.5 * atr) : (px + 2.5 * atr);
+      if (tp <= px) tp = px + 2.0 * atr;
+
+      const trend = (px > ema20 && chg1m > 1) ? "Bullish" : (px < ema20 && chg1m < -1) ? "Bearish" : "Sideways";
+      return {
+        price: rnd(px), ema20: rnd(ema20), atr: rnd(atr), rsi, iv, vol: iv,
+        chg: chg1m, sup, res, high52w, sl: rnd(sl), tp: rnd(tp), trend
+      };
+    }
+
+    const _techFetchingSyms = new Set();
+    async function fetchLiveOhlcvForItem(item, force = false) {
+      if (!item || !item.sym) return false;
+      const key = item.sym.toUpperCase();
+      if (!force && (item.dataSource === "Live Quote" || _techFetchingSyms.has(key))) return false;
+      _techFetchingSyms.add(key);
+      item.dataSource = "Loading";
+      const ySym = toYahooSymbol(item.sym);
+      const yUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ySym)}?range=3mo&interval=1d`;
+      const endpoints = [
+        `https://corsproxy.io/?${encodeURIComponent(yUrl)}`,
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(yUrl)}`
+      ];
+      let success = false;
+      for (const ep of endpoints) {
+        try {
+          const resp = await fetch(ep);
+          if (!resp.ok) continue;
+          const data = await resp.json();
+          const result = data?.chart?.result?.[0];
+          const q = result?.indicators?.quote?.[0];
+          if (!q || !Array.isArray(q.close)) continue;
+          const closes = [], highs = [], lows = [];
+          for (let i = 0; i < q.close.length; i++) {
+            if (q.close[i] !== null && isFinite(q.close[i])) {
+              closes.push(q.close[i]);
+              highs.push(q.high?.[i] ?? q.close[i]);
+              lows.push(q.low?.[i] ?? q.close[i]);
+            }
+          }
+          if (closes.length >= 5) {
+            const m = computeTechMetricsFromCandles(closes, highs, lows, result?.meta?.fiftyTwoWeekHigh);
+            const { unitCost } = getLedgerCostAndPrice(item.sym);
+            item.price = m.price;
+            item.ema20 = m.ema20;
+            item.atr = m.atr;
+            item.rsi = m.rsi;
+            item.chg = m.chg;
+            item.sup = m.sup;
+            item.res = m.res;
+            item.high52w = m.high52w;
+            item.trend = m.trend;
+            if (!item.customIvEdited) { item.iv = m.iv; item.vol = m.iv; }
+            if (!item.customEntryEdited) {
+              item.entry = unitCost || m.price;
+            }
+            if (!item.customSlEdited) item.sl = m.sl;
+            if (!item.customTpEdited) item.tp = m.tp;
+            item.dataSource = "Live Quote";
+            item.quoteTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            item.yahooSym = ySym;
+            item.patternZh = m.trend === "Bullish" ? `即時 3M 日線 · 站穩 EMA20 (${m.ema20})` : m.trend === "Bearish" ? `即時 3M 日線 · 低於 EMA20 (${m.ema20})` : `即時 3M 日線 · 區間震盪 (ATR ${m.atr})`;
+            item.patternEn = m.trend === "Bullish" ? `Live 3M OHLCV · Above EMA20 (${m.ema20})` : m.trend === "Bearish" ? `Live 3M OHLCV · Below EMA20 (${m.ema20})` : `Live 3M OHLCV · Range (ATR ${m.atr})`;
+            item.macroZh = `即時行情 (${ySym})：現價 ${m.price}，EMA20=${m.ema20}，ATR(14)=${m.atr}，RSI(14)=${m.rsi}。量化止蝕 ${m.sl}，目標阻力 ${m.tp}。`;
+            item.macroEn = `Live (${ySym}): Price ${m.price}, EMA20=${m.ema20}, ATR(14)=${m.atr}, RSI(14)=${m.rsi}. Quant SL ${m.sl}, TP ${m.tp}.`;
+            success = true;
+            break;
+          }
+        } catch (e) { /* try next proxy */ }
+      }
+      if (!success) {
+        const { unitCost, marketPrice } = getLedgerCostAndPrice(item.sym);
+        const fallbackPx = marketPrice || unitCost;
+        if (fallbackPx && fallbackPx > 0) {
+          item.price = fallbackPx;
+          if (!item.customEntryEdited) item.entry = unitCost || fallbackPx;
+          item.dataSource = "Ledger Price";
+        } else {
+          item.dataSource = item.price ? "Cached" : "Unavailable";
+        }
+        item.quoteTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      }
+      _techFetchingSyms.delete(key);
+      return success;
+    }
+
+    async function hydrateActiveTechQuotes(force = false) {
+      const list = getActiveTechList();
+      const targets = list.filter(x => force || !x.dataSource || x.dataSource === "Pending");
+      if (!targets.length) return;
+      await Promise.all(targets.map(item => fetchLiveOhlcvForItem(item, force)));
+      if (state.authed && !state.modalRow) render();
+    }
+
+    function getAiTechCache() {
+      try { return JSON.parse(localStorage.getItem("wcc_ai_tech_cache_v1") || "{}"); } catch { return {}; }
+    }
+    function setAiTechCache(sym, data) {
+      try {
+        const c = getAiTechCache();
+        c[sym.toUpperCase()] = { ...data, ts: Date.now() };
+        localStorage.setItem("wcc_ai_tech_cache_v1", JSON.stringify(c));
+      } catch {}
+    }
+
+    async function runAiTechAnalysis(sym) {
+      const list = getActiveTechList();
+      const item = list.find(x => x.sym.toUpperCase() === sym.toUpperCase());
+      if (!item) return;
+      const cache = getAiTechCache()[sym.toUpperCase()];
+      if (cache && (Date.now() - cache.ts) < 6 * 3600 * 1000) {
+        item.aiAdvice = cache;
+        render();
+        return;
+      }
+      const apiKey = (state.geminiApiKey || "").trim();
+      if (!apiKey) {
+        state.notice = state.lang === "zh"
+          ? "⚠️ 請先到「設定」輸入 GEMINI_API_KEY，即可啟用 AI 技術分析止蝕／止賺建議（無 Key 仍可使用量化 ATR/EMA 止蝕止賺）。"
+          : "⚠️ Add GEMINI_API_KEY in Settings for AI SL/TP commentary (quant ATR/EMA levels already work offline).";
+        render();
+        return;
+      }
+      item.aiLoading = true;
+      render();
+      try {
+        if (item.dataSource !== "Live Quote") await fetchLiveOhlcvForItem(item, false);
+        const prompt = `You are a disciplined quantitative technical analyst. Analyze this asset using its real market metrics:
+Symbol: ${item.sym} (Yahoo: ${toYahooSymbol(item.sym)})
+Current Price: ${item.price}
+User Entry / Unit Cost: ${item.entry}
+20D EMA: ${item.ema20 || "N/A"}
+14D RSI: ${item.rsi}
+14D ATR: ${item.atr || "N/A"}
+20D Swing Support: ${item.sup}
+20D Swing Resistance: ${item.res}
+Annualized Volatility (IV%): ${item.iv || item.vol}%
+
+Return ONLY valid JSON:
+{
+  "regime": "Uptrend | Downtrend | Sideways",
+  "stopLoss": 123.45,
+  "takeProfit": 145.67,
+  "rationaleZh": "簡潔繁體中文技術面點評（40-70字，含關鍵支持阻力及注碼風險提示）",
+  "rationaleEn": "Concise English technical rationale (25-45 words)"
+}`;
+        const resp = await callGeminiVisionWithRetry(apiKey, [{ text: prompt }]);
+        const raw = resp?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const parsed = JSON.parse(raw.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim());
+        const advice = {
+          regime: String(parsed.regime || item.trend),
+          stopLoss: Number(parsed.stopLoss) > 0 ? Number(parsed.stopLoss) : item.sl,
+          takeProfit: Number(parsed.takeProfit) > 0 ? Number(parsed.takeProfit) : item.tp,
+          rationaleZh: String(parsed.rationaleZh || ""),
+          rationaleEn: String(parsed.rationaleEn || "")
+        };
+        item.aiAdvice = advice;
+        setAiTechCache(sym, advice);
+        state.notice = state.lang === "zh" ? `🤖 已生成 ${item.sym} AI 技術分析建議（本機快取 6 小時）。` : `🤖 Generated AI technical levels for ${item.sym} (cached 6h).`;
+      } catch (err) {
+        state.notice = (state.lang === "zh" ? "✗ AI 技術分析失敗：" : "✗ AI technical analysis failed: ") + (err.message || err);
+      } finally {
+        item.aiLoading = false;
+        render();
+      }
+    }
+
+    function applyAiLevels(sym) {
+      const list = getActiveTechList();
+      const item = list.find(x => x.sym.toUpperCase() === sym.toUpperCase());
+      if (!item || !item.aiAdvice) return;
+      item.sl = item.aiAdvice.stopLoss;
+      item.tp = item.aiAdvice.takeProfit;
+      item.customSlEdited = true;
+      item.customTpEdited = true;
+      const w = (state.customTechWatchlist || []).find(c => (c.symbol || "").toUpperCase() === sym.toUpperCase());
+      if (w) { w.sl = item.sl; w.tp = item.tp; saveVaultData(); }
+      state.notice = state.lang === "zh"
+        ? `✓ 已套用 ${item.sym} AI 止蝕 (${item.sl}) / 止賺 (${item.tp}) 並重算盈虧比。`
+        : `✓ Applied AI SL (${item.sl}) / TP (${item.tp}) for ${item.sym}.`;
+      render();
+    }
+
     function inferTechCategory(sym) {
       const s = String(sym || "").trim().toUpperCase();
       if (s.endsWith("-USD") || s.endsWith("-USDT") || /^(BTC|ETH|SOL|XRP|DOGE|BNB|ADA)$/.test(s)) return "crypto";
@@ -1182,20 +1432,22 @@
         if (!sym || excluded.has(sym)) return;
         let item = bucket.find(x => x.sym.toUpperCase() === sym);
         if (!item) {
-          const hint = TECH_FALLBACK_HINTS[sym];
-          const estPx = w.entryPrice || (hint ? hint.price : (sym.endsWith(".HK") ? 50.0 : 100.0));
-          const ivVal = w.iv || (hint ? hint.iv : (activeCat === "crypto" ? 58.0 : 24.0));
+          const { unitCost, marketPrice } = getLedgerCostAndPrice(sym);
+          const initPx = marketPrice || unitCost || 0;
+          const ivVal = w.iv || (activeCat === "crypto" ? 58.0 : 24.0);
           item = {
-            sym, price: estPx, entry: w.entryPrice || estPx,
-            high52w: +(estPx * 1.15).toFixed(2), chg: hint ? hint.chg : 0.0,
-            sup: +(estPx * 0.94).toFixed(2), res: +(estPx * 1.07).toFixed(2),
-            trend: hint ? hint.trend : "Sideways", rsi: hint ? hint.rsi : 52.0,
-            vol: ivVal, iv: ivVal, sl: w.sl, tp: w.tp, yld: "0.00%", val: 0, userAdded: true,
-            patternZh: "自訂追蹤 · 可調整買入價與 IV", patternEn: "Custom Watchlist · Editable Entry & IV",
-            macroZh: `已儲存於本機追蹤清單（IV ${ivVal}%），可即時計算 1 個月預測波幅與盈虧比。`,
-            macroEn: `Saved in your local Watchlist (IV ${ivVal}%). Adjust Entry/IV to recalculate 1M cone & R/R.`
+            sym, price: initPx, entry: w.entryPrice || unitCost || initPx,
+            high52w: initPx, chg: 0.0, sup: initPx, res: initPx,
+            trend: "Sideways", rsi: 50.0, vol: ivVal, iv: ivVal, sl: w.sl, tp: w.tp,
+            yld: "0.00%", val: 0, userAdded: true,
+            dataSource: initPx ? "Ledger Price" : "Pending",
+            aiAdvice: getAiTechCache()[sym] || null,
+            patternZh: "正在獲取 3M 即時行情...", patternEn: "Fetching live 3M OHLCV...",
+            macroZh: "系統將自動向公開行情介面抓取 3 個月日線並計算 EMA20 / RSI(14) / ATR 止蝕止賺。",
+            macroEn: "Fetching 3-month daily OHLCV to compute EMA20, RSI(14), ATR & SL/TP."
           };
           bucket.push(item);
+          fetchLiveOhlcvForItem(item, false).then(ok => { if (ok && state.authed && !state.modalRow) render(); });
         } else {
           if (w.entryPrice !== undefined) item.entry = w.entryPrice;
           if (w.iv !== undefined) { item.iv = w.iv; item.vol = w.iv; }
@@ -1219,24 +1471,23 @@
       heldSyms.forEach(sym => {
         if (excluded.has(sym)) return;
         if (!state.tech.some(x => x.sym.toUpperCase() === sym)) {
-          const row = state.ledger.find(r => (r.sym || "").toUpperCase() === sym);
-          const hint = TECH_FALLBACK_HINTS[sym];
-          const estPx = hint ? hint.price : (sym.endsWith(".HK") ? 50.0 : 100.0);
-          state.tech.push({
-            sym, price: estPx, entry: hint ? hint.entry : estPx,
-            high52w: hint ? hint.high52w : +(estPx * 1.15).toFixed(2),
-            chg: hint ? hint.chg : 0.0,
-            sup: hint ? hint.sup : +(estPx * 0.94).toFixed(2),
-            res: hint ? hint.res : +(estPx * 1.07).toFixed(2),
-            trend: hint ? hint.trend : "Sideways", rsi: hint ? hint.rsi : 52.0,
-            vol: hint ? hint.vol : 22.0, iv: hint ? hint.iv : 22.0,
+          const { unitCost, marketPrice, row } = getLedgerCostAndPrice(sym);
+          const initPx = marketPrice || unitCost || 0;
+          const item = {
+            sym, price: initPx, entry: unitCost || initPx,
+            high52w: initPx, chg: 0.0, sup: initPx, res: initPx,
+            trend: "Sideways", rsi: 50.0, vol: 22.0, iv: 22.0,
             yld: row ? ((row.yld || 0) * 100).toFixed(2) + "%" : "0.00%",
             val: row ? row.local * row.fx : 0,
-            patternZh: hint ? hint.patternZh : "持倉追蹤 · 可自訂買入價與 IV",
-            patternEn: hint ? hint.patternEn : "Portfolio Holding · Custom Entry & IV",
-            macroZh: hint ? hint.macroZh : "已自動從您的帳本持倉加入技術分析雷達，可調整 IV% 以計算 1 個月預測高低波幅。",
-            macroEn: hint ? hint.macroEn : "Auto-loaded from your portfolio ledger. Adjust IV% to model the 1-month expected range."
-          });
+            dataSource: initPx ? "Ledger Price" : "Pending",
+            unitNote: /MACE/i.test(sym) ? "USD/oz（帳本若為港両/錢請留意單位換算）" : "",
+            aiAdvice: getAiTechCache()[sym] || null,
+            patternZh: "正在獲取 3M 即時行情...", patternEn: "Fetching live 3M OHLCV...",
+            macroZh: "已從帳本持倉自動帶入，正抓取 3 個月真實日線計算 EMA20、RSI(14) 與 ATR 止蝕／止賺。",
+            macroEn: "Loaded from your ledger. Fetching real 3M OHLCV for EMA20, RSI(14), ATR & SL/TP."
+          };
+          state.tech.push(item);
+          fetchLiveOhlcvForItem(item, false).then(ok => { if (ok && state.authed && !state.modalRow) render(); });
         }
       });
       return state.tech.filter(x => {
@@ -1259,59 +1510,18 @@
         else if (!isSymbolHeldInLedger(raw) && !isSymbolInWatchlist(raw)) existing.tempLookup = true;
         return { sym: raw, cat };
       }
-      let px = null, high52 = null, chg1m = 0, sup = null, res = null, rsi = 52.5, iv = 28.0;
-      try {
-        const yUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(raw)}?range=2mo&interval=1d`;
-        const resp = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(yUrl)}`);
-        if (resp.ok) {
-          const data = await resp.json();
-          const result = data?.chart?.result?.[0];
-          const closes = (result?.indicators?.quote?.[0]?.close || []).filter(v => v !== null && !isNaN(v));
-          const highs = (result?.indicators?.quote?.[0]?.high || []).filter(v => v !== null && !isNaN(v));
-          const lows = (result?.indicators?.quote?.[0]?.low || []).filter(v => v !== null && !isNaN(v));
-          if (closes.length >= 5) {
-            px = +closes[closes.length - 1].toFixed(closes[closes.length - 1] < 2 ? 4 : 2);
-            const prev22 = closes[Math.max(0, closes.length - 22)];
-            chg1m = +(((px - prev22) / prev22) * 100).toFixed(2);
-            sup = +Math.min(...lows.slice(-22)).toFixed(px < 2 ? 4 : 2);
-            res = +Math.max(...highs.slice(-22)).toFixed(px < 2 ? 4 : 2);
-            high52 = +(result?.meta?.fiftyTwoWeekHigh || res * 1.08).toFixed(px < 2 ? 4 : 2);
-            const rets = [];
-            for (let i = 1; i < closes.length; i++) rets.push(Math.log(closes[i] / closes[i - 1]));
-            const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
-            const variance = rets.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, rets.length - 1);
-            iv = +(Math.sqrt(variance * 252) * 100).toFixed(1);
-            if (!isFinite(iv) || iv < 5) iv = 24.0;
-            let gains = 0, losses = 0;
-            const slice = closes.slice(-15);
-            for (let i = 1; i < slice.length; i++) {
-              const d = slice[i] - slice[i - 1];
-              if (d > 0) gains += d; else losses -= d;
-            }
-            rsi = losses === 0 ? 75.0 : +(100 - (100 / (1 + (gains / losses)))).toFixed(1);
-          }
-        }
-      } catch (e) { /* fallback below */ }
-      if (px === null) {
-        const hint = TECH_FALLBACK_HINTS[raw];
-        px = hint ? hint.price : (raw.endsWith(".HK") ? 48.5 : (cat === "crypto" ? 50000 : 125.0));
-        sup = +(px * 0.93).toFixed(2);
-        res = +(px * 1.08).toFixed(2);
-        high52 = +(px * 1.18).toFixed(2);
-        chg1m = 1.4;
-        iv = cat === "crypto" ? 58.0 : 28.0;
-      }
-      const trend = chg1m > 2 ? "Bullish" : chg1m < -2 ? "Bearish" : "Sideways";
+      const { unitCost, marketPrice } = getLedgerCostAndPrice(raw);
       const newItem = {
-        sym: raw, price: px, entry: px, high52w: high52, chg: chg1m,
-        sup, res, trend, rsi, vol: iv, iv, yld: "0.00%", val: 0,
-        tempLookup: !autoWatch, userAdded: autoWatch,
-        patternZh: trend === "Bullish" ? "即時查詢 · 偏強趨勢" : trend === "Bearish" ? "即時查詢 · 回調測試支持" : "即時查詢 · 區間震盪",
-        patternEn: trend === "Bullish" ? "Live Lookup · Bullish" : trend === "Bearish" ? "Live Lookup · Testing Support" : "Live Lookup · Range-Bound",
-        macroZh: `已載入 ${raw} 技術指標與 1 個月預測高低波幅（IV ${iv}%）。點擊「＋ 加入追蹤清單」可永久保留。`,
-        macroEn: `Loaded ${raw} technicals & 1M expected cone (IV ${iv}%). Tap '+ Watchlist' to save permanently.`
+        sym: raw, price: marketPrice || unitCost || 0, entry: unitCost || marketPrice || 0,
+        high52w: 0, chg: 0, sup: 0, res: 0, trend: "Sideways", rsi: 50.0, vol: 24.0, iv: 24.0,
+        yld: "0.00%", val: 0, tempLookup: !autoWatch, userAdded: autoWatch,
+        dataSource: "Loading", aiAdvice: getAiTechCache()[raw] || null,
+        patternZh: "載入即時 3M 日線...", patternEn: "Loading live 3M OHLCV...",
+        macroZh: "正在從公開行情來源抓取真實市價與 3 個月 K 線...",
+        macroEn: "Fetching live price & 3-month OHLCV..."
       };
       targetList.unshift(newItem);
+      await fetchLiveOhlcvForItem(newItem, true);
       if (autoWatch) addToCustomWatchlist(raw);
       return { sym: raw, cat };
     }
@@ -1350,7 +1560,10 @@
       const num = parseFloat(val);
       if (!isNaN(num)) {
         item[field] = num;
-        if (field === "iv") item.vol = num;
+        if (field === "entry") item.customEntryEdited = true;
+        if (field === "sl") item.customSlEdited = true;
+        if (field === "tp") item.customTpEdited = true;
+        if (field === "iv") { item.vol = num; item.customIvEdited = true; }
         // Persist edits if symbol is in customTechWatchlist
         const w = (state.customTechWatchlist || []).find(c => (c.symbol || "").toUpperCase() === sym.toUpperCase());
         if (w) {
@@ -1915,6 +2128,8 @@
         const iAmt = findCol(["quantitybalance", "localamount", "balance", "amount", "value", "結餘", "金額", "市值", "quantity", "數量"]);
         const iYld = findCol(["yield", "interest", "annualyield", "rate", "yld", "息率", "利率"]);
         const iMat = findCol(["maturity", "duedate", "mat", "到期"]);
+        const iUnitCost = findCol(["unitcost", "costbasis", "avgcost", "成本價", "買入價"]);
+        const iMktPx = findCol(["marketprice", "lastprice", "市價", "現價"]);
         const iName = findCol(["accountassetname", "assetname", "accountname", "name", "account", "名稱", "帳戶"]);
         const iInst = findCol(["institution", "platform", "inst", "bank", "broker", "機構", "銀行", "平台"]);
         if (iAmt < 0 || (iName < 0 && iInst < 0)) {
@@ -1941,6 +2156,8 @@
           let mat = cell(row, iMat);
           if (mat instanceof Date) mat = mat.toISOString().slice(0, 10);
           mat = String(mat || "").trim();
+          const unitCostVal = iUnitCost >= 0 ? cleanImportNumber(cell(row, iUnitCost)) : NaN;
+          const mktPxVal = iMktPx >= 0 ? cleanImportNumber(cell(row, iMktPx)) : NaN;
           const item = {
             id: iId >= 0 ? String(cell(row, iId)).trim() : "",
             inst: inst || "Imported",
@@ -1949,6 +2166,8 @@
             type,
             ccy,
             local: Math.abs(amt),
+            unitCost: Number.isFinite(unitCostVal) && unitCostVal > 0 ? unitCostVal : undefined,
+            marketPrice: Number.isFinite(mktPxVal) && mktPxVal > 0 ? mktPxVal : undefined,
             sym: String(cell(row, iSym)).trim().toUpperCase(),
             yld,
             mat,
@@ -2643,6 +2862,8 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
             if (row.cls) existing.cls = row.cls;
             if (row.sym && !existing.sym) existing.sym = row.sym;
             if (typeof row.yld === "number" && Number.isFinite(row.yld)) existing.yld = row.yld;
+            if (Number(row.unitCost) > 0) existing.unitCost = Number(row.unitCost);
+            if (Number(row.marketPrice) > 0) existing.marketPrice = Number(row.marketPrice);
             if (row.mat !== undefined) existing.mat = row.mat;
             existing.updatedAt = row.updatedAt || today;
             existing.status = row.status || "Confirmed";
@@ -2664,6 +2885,8 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
           name: row.name || row.acct || "Imported Balance",
           ccy: row.ccy || "HKD",
           local: Number(row.local) || 0,
+          unitCost: Number(row.unitCost) > 0 ? Number(row.unitCost) : undefined,
+          marketPrice: Number(row.marketPrice) > 0 ? Number(row.marketPrice) : undefined,
           fx,
           yld: typeof row.yld === "number" && Number.isFinite(row.yld) ? row.yld : 0,
           mat: row.mat || "",
@@ -3732,7 +3955,8 @@ Return ONLY valid JSON:
               </div>
               <div style="display:flex;gap:6px">
                 <input id="mTechSearch" class="num-input" style="flex:1;padding:8px 10px;font-size:12px" placeholder="${zh ? '輸入代號 (如 0700、AAPL、BTC-USD；可逗號批次)' : 'Enter ticker(s) (e.g. AAPL, 2800.HK)'}" onkeydown="if(event.key==='Enter') lookupTechTicker('mTechSearch')" />
-                <button class="btn-primary" style="padding:8px 12px;font-size:12px;flex-shrink:0" onclick="lookupTechTicker('mTechSearch')">${state.techLoading ? '⏳' : (zh ? '查詢分析' : 'Analyze')}</button>
+                <button class="btn-primary" style="padding:8px 10px;font-size:12px;flex-shrink:0" onclick="lookupTechTicker('mTechSearch')">${state.techLoading ? '⏳' : (zh ? '查詢' : 'Go')}</button>
+                <button class="icon-btn" style="padding:8px 9px;font-size:12px;flex-shrink:0" title="${zh ? '刷新即時行情' : 'Refresh Live Quotes'}" onclick="hydrateActiveTechQuotes(true)">↻</button>
               </div>
               ${renderExcludedTechBar()}
             </div>
@@ -3760,6 +3984,10 @@ Return ONLY valid JSON:
                         ${isTemp ? `<span class="badge badge-gold" style="font-size:9px">${zh ? '臨時查詢' : 'Temp'}</span>` : (inWatch ? `<span class="badge badge-emerald" style="font-size:9px">✓ ${zh ? '追蹤中' : 'Watching'}</span>` : '')}
                       </div>
                       <div style="font-size:11px;color:var(--text-muted);margin-top:2px">📌 ${zh ? (x.patternZh || x.trend) : (x.patternEn || x.trend)}</div>
+                      <div style="display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap">
+                        <span class="badge ${x.dataSource==='Live Quote'?'badge-emerald':x.dataSource==='Ledger Price'?'badge-blue':'badge-gold'}" style="font-size:9px;padding:1px 6px">${x.dataSource || 'Cached'}${x.quoteTime ? ' · ' + x.quoteTime : ''}</span>
+                        ${x.unitNote ? `<span style="font-size:9px;color:#D97706">${x.unitNote}</span>` : ''}
+                      </div>
                     </div>
                     <div style="display:flex;align-items:flex-start;gap:6px;flex-shrink:0">
                       <div style="text-align:right">
@@ -3801,6 +4029,19 @@ Return ONLY valid JSON:
                       <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">RSI(14) · R/R · ${zh ? '息率' : 'Yield'}</span><strong>${x.rsi} · ${rr}x · ${x.yld}</strong></div>
                       <div style="padding:10px;border-radius:10px;background:var(--bg-sub);line-height:1.5;color:var(--text-secondary)">
                         ${zh ? (x.macroZh || '') : (x.macroEn || '')}
+                      </div>
+                      <div style="padding:9px;border-radius:10px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.28);display:flex;flex-direction:column;gap:6px">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                          <span style="font-size:11px;font-weight:700;color:#3B82F6">🤖 ${zh ? 'AI 技術分析建議 (SL/TP)' : 'AI Technical Setup'}</span>
+                          <button type="button" class="icon-btn" style="padding:3px 8px;font-size:10px" onclick="runAiTechAnalysis('${x.sym}')">${x.aiLoading ? '⏳' : (x.aiAdvice ? (zh ? '重新分析' : 'Refresh') : (zh ? '生成建議' : 'Run AI'))}</button>
+                        </div>
+                        ${x.aiAdvice ? `
+                          <div style="font-size:11px;color:var(--text-secondary);line-height:1.45">${zh ? x.aiAdvice.rationaleZh : x.aiAdvice.rationaleEn}</div>
+                          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;gap:6px;flex-wrap:wrap">
+                            <span>SL <b style="color:#EF4444">${x.aiAdvice.stopLoss}</b> · TP <b style="color:#10B981">${x.aiAdvice.takeProfit}</b></span>
+                            <button type="button" class="btn-primary" style="padding:4px 8px;font-size:10px" onclick="applyAiLevels('${x.sym}')">✓ ${zh ? '套用 AI 止蝕/止賺位' : 'Apply AI SL/TP'}</button>
+                          </div>
+                        ` : ''}
                       </div>
                     </div>
                   ` : ""}
@@ -4401,9 +4642,10 @@ Return ONLY valid JSON:
                 <button class="seg-btn ${state.techMode==='crypto'?'active':''}" onclick="state.techMode='crypto';render()">${state.lang==='zh'?'加密貨幣 Crypto':'Crypto'}</button>
               </div>
             </div>
-            <div style="display:flex;gap:8px;margin-bottom:10px;max-width:560px;flex-wrap:wrap">
+            <div style="display:flex;gap:8px;margin-bottom:10px;max-width:620px;flex-wrap:wrap">
               <input id="dTechSearch" class="num-input" style="flex:1;min-width:220px" placeholder="${state.lang==='zh'?'輸入股票/幣種代號 (如 0700、AAPL、NVDA、BTC-USD；支援逗號批次)':'Enter ticker(s) (e.g. 0700.HK, AAPL, BTC-USD)'}" onkeydown="if(event.key==='Enter') lookupTechTicker('dTechSearch')" />
               <button class="btn-primary" onclick="lookupTechTicker('dTechSearch')">${state.techLoading ? '⏳' : (state.lang==='zh'?'查詢分析':'Analyze')}</button>
+              <button class="btn-secondary" onclick="hydrateActiveTechQuotes(true)">↻ ${state.lang==='zh'?'刷新即時行情':'Refresh Quotes'}</button>
             </div>
             ${renderExcludedTechBar()}
             <div class="grid-row3">
@@ -4430,6 +4672,7 @@ Return ONLY valid JSON:
                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                         <span style="font-size:15px;font-weight:800">${x.sym}</span>
                         <span class="badge ${x.trend==='Bullish'?'badge-emerald':x.trend==='Bearish'?'badge-coral':'badge-blue'}">${x.trend}</span>
+                        <span class="badge ${x.dataSource==='Live Quote'?'badge-emerald':x.dataSource==='Ledger Price'?'badge-blue':'badge-gold'}" style="font-size:9px;padding:1px 6px">${x.dataSource || 'Cached'}${x.quoteTime ? ' · ' + x.quoteTime : ''}</span>
                         ${isTemp ? `<span class="badge badge-gold" style="font-size:9px">${state.lang==='zh'?'臨時查詢':'Temp'}</span>` : (inWatch ? `<span class="badge badge-emerald" style="font-size:9px">✓ ${state.lang==='zh'?'追蹤中':'Watching'}</span>` : '')}
                       </div>
                       <div style="display:flex;align-items:flex-start;gap:8px">
@@ -4495,6 +4738,19 @@ Return ONLY valid JSON:
                       <div>R/R Ratio<div style="font-weight:800;color:#F59E0B;font-size:13px">${rr}x</div></div>
                       <div>RSI(14)<div style="font-weight:700;font-size:12px;color:${x.rsi>70?'#EF4444':x.rsi<30?'#10B981':'var(--text-primary)'}">${x.rsi} ${x.rsi>70?'🔥':x.rsi<30?'❄️':''}</div></div>
                       <div class="text-right">Volatility<div style="font-weight:700;color:#3B82F6;font-size:13px">${x.vol}%</div></div>
+                    </div>
+                    <div style="margin-top:10px;padding:8px 10px;border-radius:10px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.28);display:flex;flex-direction:column;gap:6px" onclick="event.stopPropagation()">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                        <span style="font-size:11px;font-weight:700;color:#3B82F6">🤖 ${state.lang==='zh'?'AI 技術分析建議 (SL/TP)':'AI Technical Setup'}</span>
+                        <button type="button" class="icon-btn" style="padding:3px 8px;font-size:10px" onclick="runAiTechAnalysis('${x.sym}')">${x.aiLoading ? '⏳' : (x.aiAdvice ? (state.lang==='zh'?'重新分析':'Refresh') : (state.lang==='zh'?'生成 AI 建議':'Run AI'))}</button>
+                      </div>
+                      ${x.aiAdvice ? `
+                        <div style="font-size:11px;color:var(--text-secondary);line-height:1.45">${state.lang==='zh'?x.aiAdvice.rationaleZh:x.aiAdvice.rationaleEn}</div>
+                        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;gap:6px;flex-wrap:wrap">
+                          <span>SL <b style="color:#EF4444">${x.aiAdvice.stopLoss}</b> · TP <b style="color:#10B981">${x.aiAdvice.takeProfit}</b></span>
+                          <button type="button" class="btn-primary" style="padding:4px 9px;font-size:10px" onclick="applyAiLevels('${x.sym}')">✓ ${state.lang==='zh'?'套用 AI 止蝕/止賺位':'Apply AI SL/TP'}</button>
+                        </div>
+                      ` : ''}
                     </div>
                   </div>`;
               }).join("")}
