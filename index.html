@@ -527,7 +527,23 @@
       scanSource: "",
       scanBusy: false,
       // Personal Google Drive E2EE Sync (appDataFolder, zero-knowledge AES-256-GCM)
-      gdriveClientId: (typeof localStorage !== "undefined" && localStorage.getItem("wcc_gdrive_client_id")) || "398553951449-e2f5aus90mkd2hhtmkhjvr86d4pvf5vn.apps.googleusercontent.com",
+      gdriveClientId: (() => {
+        const DEFAULT_CID = "398553951449-e2f5aus90mkd2hhtmhqjvr86d4pvf5vn.apps.googleusercontent.com";
+        const OLD_TYPO_CID = "398553951449-e2f5aus90mkd2hhtmkhjvr86d4pvf5vn.apps.googleusercontent.com";
+        try {
+          const saved = (localStorage.getItem("wcc_gdrive_client_id") || "").trim();
+          if (!saved || saved === OLD_TYPO_CID) {
+            localStorage.setItem("wcc_gdrive_client_id", DEFAULT_CID);
+            return DEFAULT_CID;
+          }
+          if (saved !== localStorage.getItem("wcc_gdrive_client_id")) {
+            localStorage.setItem("wcc_gdrive_client_id", saved);
+          }
+          return saved;
+        } catch {
+          return DEFAULT_CID;
+        }
+      })(),
       gdriveAccessToken: "",
       gdriveUserEmail: "",
       gdriveCloudModifiedAt: null,
@@ -2935,6 +2951,56 @@ Return ONLY valid JSON:
       return (data.files && data.files[0]) || null;
     }
 
+    function isIosOrMobileSafari() {
+      const ua = navigator.userAgent || "";
+      const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const isStandalone = window.navigator.standalone === true;
+      const isMobileSafari = /Mobile.*Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|Chrome/i.test(ua);
+      return isIOS || isStandalone || isMobileSafari;
+    }
+
+    async function onGdriveTokenReady(accessToken) {
+      state.gdriveAccessToken = accessToken;
+      state.notice = state.lang === "zh"
+        ? "✓ 已安全連結 Google Drive（僅授權 appDataFolder 隱藏空間）。"
+        : "✓ Connected to Google Drive (appDataFolder scope only).";
+      render();
+      try {
+        const aboutResp = await fetch("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)", {
+          headers: { Authorization: `Bearer ${state.gdriveAccessToken}` }
+        });
+        if (aboutResp.ok) {
+          const about = await aboutResp.json();
+          state.gdriveUserEmail = about?.user?.emailAddress || about?.user?.displayName || "";
+        }
+      } catch {}
+      try {
+        const f = await findGdriveSyncFile(state.gdriveAccessToken);
+        if (f && f.modifiedTime) {
+          state.gdriveCloudModifiedAt = f.modifiedTime;
+          const cloudMs = new Date(f.modifiedTime).getTime();
+          const localMs = state.gdriveLastSyncAt ? new Date(state.gdriveLastSyncAt).getTime() : 0;
+          if (cloudMs > localMs + 3000) {
+            state.gdriveNewerAvailable = { fileId: f.id, modifiedTime: f.modifiedTime };
+          }
+        }
+      } catch {}
+      render();
+    }
+
+    function handleGdriveOAuthHashCallback() {
+      try {
+        const h = window.location.hash || "";
+        if (!h || !h.includes("access_token=")) return;
+        const params = new URLSearchParams(h.slice(1));
+        const token = params.get("access_token");
+        if (token) {
+          history.replaceState(null, "", window.location.origin + window.location.pathname + window.location.search);
+          onGdriveTokenReady(token);
+        }
+      } catch {}
+    }
+
     function connectGoogleDriveOAuth() {
       const cid = (state.gdriveClientId || "").trim();
       if (!cid) {
@@ -2942,6 +3008,20 @@ Return ONLY valid JSON:
           ? "⚠️ 請先貼上並儲存您的 Google OAuth Client ID（見下方摺疊設定教學）。"
           : "⚠️ Please paste and save your Google OAuth Client ID first (see setup guide below).";
         render();
+        return;
+      }
+      // On iPhone / iPad / Mobile Safari & iOS PWA: use standard OAuth 2.0 Redirect Flow with explicit response_type=token
+      if (isIosOrMobileSafari()) {
+        const redirectUri = window.location.origin + window.location.pathname;
+        const params = new URLSearchParams({
+          client_id: cid,
+          redirect_uri: redirectUri,
+          response_type: "token",
+          scope: "https://www.googleapis.com/auth/drive.appdata",
+          include_granted_scopes: "true",
+          prompt: "select_account"
+        });
+        window.location.assign("https://accounts.google.com/o/oauth2/v2/auth?" + params.toString());
         return;
       }
       if (!window.google || !google.accounts || !google.accounts.oauth2) {
@@ -2960,37 +3040,12 @@ Return ONLY valid JSON:
             render();
             return;
           }
-          state.gdriveAccessToken = tokenResp.access_token;
-          state.notice = state.lang === "zh"
-            ? "✓ 已安全連結 Google Drive（僅授權 appDataFolder 隱藏空間）。"
-            : "✓ Connected to Google Drive (appDataFolder scope only).";
-          render();
-          // Fetch connected Google account email & cloud backup timestamp
-          try {
-            const aboutResp = await fetch("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)", {
-              headers: { Authorization: `Bearer ${state.gdriveAccessToken}` }
-            });
-            if (aboutResp.ok) {
-              const about = await aboutResp.json();
-              state.gdriveUserEmail = about?.user?.emailAddress || about?.user?.displayName || "";
-            }
-          } catch {}
-          try {
-            const f = await findGdriveSyncFile(state.gdriveAccessToken);
-            if (f && f.modifiedTime) {
-              state.gdriveCloudModifiedAt = f.modifiedTime;
-              const cloudMs = new Date(f.modifiedTime).getTime();
-              const localMs = state.gdriveLastSyncAt ? new Date(state.gdriveLastSyncAt).getTime() : 0;
-              if (cloudMs > localMs + 3000) {
-                state.gdriveNewerAvailable = { fileId: f.id, modifiedTime: f.modifiedTime };
-              }
-            }
-            render();
-          } catch {}
+          await onGdriveTokenReady(tokenResp.access_token);
         }
       });
       client.requestAccessToken({ prompt: state.gdriveAccessToken ? "" : "consent" });
     }
+    handleGdriveOAuthHashCallback();
 
     async function pushEncryptedGdriveSync(silent = false) {
       if (!state.gdriveAccessToken) {
