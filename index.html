@@ -486,6 +486,7 @@
       expandedTechSym: "",
       allocMode: "class",
       techMode: "stock", // "stock" | "goldfx" | "crypto"
+      techExchange: "", // "" (ask user) | "HKEX" | "US" | "CRYPTO" | "FX" | "OTHER"
       techSearch: "",
       techLoading: false,
       excludedTechSymbols: [],
@@ -1402,10 +1403,33 @@ Return ONLY valid JSON:
       return "equity";
     }
 
-    function normalizeTechSymbol(raw) {
+    function normalizeTechSymbol(raw, exchange = "") {
       let s = String(raw || "").trim().toUpperCase();
       if (!s) return "";
-      if (/^\d{4,5}$/.test(s)) return s.padStart(4, "0") + ".HK";
+      const ex = (exchange || "").toUpperCase();
+      if (ex === "HKEX") {
+        s = s.replace(/\.HK$/i, "");
+        if (/^0\d{4}$/.test(s)) return s.slice(1) + ".HK";
+        if (/^\d{1,4}$/.test(s)) return s.padStart(4, "0") + ".HK";
+        return s + ".HK";
+      }
+      if (ex === "US") {
+        return s.replace(/\.(US|HK)$/i, "");
+      }
+      if (ex === "CRYPTO") {
+        if (s.endsWith("-USD") || s.endsWith("-USDT")) return s;
+        return s + "-USD";
+      }
+      if (ex === "FX") {
+        if (s === "GOLD" || s === "XAU" || s === "XAUUSD") return "GOLD";
+        if (s === "SILVER" || s === "XAG" || s === "XAGUSD") return "XAGUSD";
+        if (/^[A-Z]{6}$/.test(s)) return s.slice(0, 3) + "/" + s.slice(3);
+        return s;
+      }
+      if (ex === "OTHER") return s;
+      // Auto-detect only when explicit suffix or digits provided
+      if (/^0\d{4}\.HK$/.test(s)) return s.slice(1);
+      if (/^\d{4,5}$/.test(s)) return s.length === 5 && s.startsWith("0") ? s.slice(1) + ".HK" : s.padStart(4, "0") + ".HK";
       if (/^(BTC|ETH|SOL|XRP|DOGE|BNB|ADA)$/.test(s)) return s + "-USD";
       return s;
     }
@@ -1587,10 +1611,10 @@ Return ONLY valid JSON:
       });
     }
 
-    async function lookupSingleTechTicker(rawSym, autoWatch = false) {
-      const raw = normalizeTechSymbol(rawSym);
+    async function lookupSingleTechTicker(rawSym, autoWatch = false, exchange = "") {
+      const raw = normalizeTechSymbol(rawSym, exchange);
       if (!raw) return null;
-      const cat = inferTechCategory(raw);
+      const cat = exchange === "CRYPTO" ? "crypto" : exchange === "FX" ? "gold_fx" : inferTechCategory(raw);
       const targetList = getTechBucketByCategory(cat);
       // Un-exclude if user explicitly searches for it
       state.excludedTechSymbols = (state.excludedTechSymbols || []).filter(s => s !== raw);
@@ -1622,13 +1646,21 @@ Return ONLY valid JSON:
       if (!rawInput) return;
       const tokens = rawInput.split(/[,，;]+/).map(s => s.trim()).filter(Boolean);
       if (!tokens.length) return;
+      const hasExplicitSuffix = tokens.every(t => /\.[A-Z]{1,3}$|-USD$|\/[A-Z]{3}$|=F$|=X$/i.test(t));
+      if (!state.techExchange && !hasExplicitSuffix) {
+        state.notice = state.lang === "zh"
+          ? "⚠️ 請先選擇交易所（🇭🇰 HKEX 港股、🇺🇸 US 美股、₿ Crypto、🪙 金銀外匯 或 🌐 其他），避免代號格式錯誤導致找不到報價。"
+          : "⚠️ Please select an Exchange first (HKEX, US, Crypto, Gold/FX, or Other) to avoid symbol-not-found errors.";
+        render();
+        return;
+      }
       const isBatch = tokens.length > 1;
       state.techLoading = true;
       render();
       let lastRes = null;
       const addedSyms = [];
       for (const tok of tokens) {
-        const res = await lookupSingleTechTicker(tok, isBatch);
+        const res = await lookupSingleTechTicker(tok, isBatch, state.techExchange);
         if (res) { lastRes = res; addedSyms.push(res.sym); }
       }
       state.techLoading = false;
@@ -4043,8 +4075,16 @@ Return ONLY valid JSON:
                   <button class="seg-btn ${state.techMode==='crypto'?'active':''}" onclick="state.techMode='crypto';render()">Crypto</button>
                 </div>
               </div>
-              <div style="display:flex;gap:6px">
-                <input id="mTechSearch" class="num-input" style="flex:1;padding:8px 10px;font-size:12px" placeholder="${zh ? '輸入代號 (如 0700、AAPL、BTC-USD；可逗號批次)' : 'Enter ticker(s) (e.g. AAPL, 2800.HK)'}" onkeydown="if(event.key==='Enter') lookupTechTicker('mTechSearch')" />
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <select class="num-input" style="width:auto;min-width:118px;padding:8px 8px;font-size:12px;font-weight:700" onchange="state.techExchange=this.value;render()">
+                  <option value="" ${!state.techExchange?'selected':''}>${zh ? '請選交易所' : 'Exchange...'}</option>
+                  <option value="HKEX" ${state.techExchange==='HKEX'?'selected':''}>🇭🇰 HKEX ${zh ? '港股' : ''}</option>
+                  <option value="US" ${state.techExchange==='US'?'selected':''}>🇺🇸 US ${zh ? '美股' : ''}</option>
+                  <option value="CRYPTO" ${state.techExchange==='CRYPTO'?'selected':''}>₿ Crypto</option>
+                  <option value="FX" ${state.techExchange==='FX'?'selected':''}>🪙 ${zh ? '金銀外匯' : 'Gold/FX'}</option>
+                  <option value="OTHER" ${state.techExchange==='OTHER'?'selected':''}>🌐 ${zh ? '其他' : 'Other'}</option>
+                </select>
+                <input id="mTechSearch" class="num-input" style="flex:1;min-width:130px;padding:8px 10px;font-size:12px" placeholder="${state.techExchange==='HKEX' ? (zh ? '港股代號 (如 0700、2800、3110)' : 'HKEX (e.g. 0700, 2800)') : state.techExchange==='US' ? (zh ? '美股代號 (如 SPY、AAPL、GLD)' : 'US (e.g. SPY, AAPL)') : (zh ? '先選交易所再輸入代號' : 'Pick exchange & enter ticker')}" onkeydown="if(event.key==='Enter') lookupTechTicker('mTechSearch')" />
                 <button class="btn-primary" style="padding:8px 10px;font-size:12px;flex-shrink:0" onclick="lookupTechTicker('mTechSearch')">${state.techLoading ? '⏳' : (zh ? '查詢' : 'Go')}</button>
                 <button class="icon-btn" style="padding:8px 9px;font-size:12px;flex-shrink:0" title="${zh ? '刷新即時行情' : 'Refresh Live Quotes'}" onclick="hydrateActiveTechQuotes(true)">↻</button>
               </div>
@@ -4740,8 +4780,16 @@ Return ONLY valid JSON:
                 <button class="seg-btn ${state.techMode==='crypto'?'active':''}" onclick="state.techMode='crypto';render()">${state.lang==='zh'?'加密貨幣 Crypto':'Crypto'}</button>
               </div>
             </div>
-            <div style="display:flex;gap:8px;margin-bottom:10px;max-width:620px;flex-wrap:wrap">
-              <input id="dTechSearch" class="num-input" style="flex:1;min-width:220px" placeholder="${state.lang==='zh'?'輸入股票/幣種代號 (如 0700、AAPL、NVDA、BTC-USD；支援逗號批次)':'Enter ticker(s) (e.g. 0700.HK, AAPL, BTC-USD)'}" onkeydown="if(event.key==='Enter') lookupTechTicker('dTechSearch')" />
+            <div style="display:flex;gap:8px;margin-bottom:10px;max-width:740px;flex-wrap:wrap">
+              <select class="num-input" style="width:auto;min-width:135px;font-weight:700" onchange="state.techExchange=this.value;render()">
+                <option value="" ${!state.techExchange?'selected':''}>${state.lang==='zh'?'請選擇交易所':'Select Exchange...'}</option>
+                <option value="HKEX" ${state.techExchange==='HKEX'?'selected':''}>🇭🇰 HKEX ${state.lang==='zh'?'港股':''}</option>
+                <option value="US" ${state.techExchange==='US'?'selected':''}>🇺🇸 US ${state.lang==='zh'?'美股':''}</option>
+                <option value="CRYPTO" ${state.techExchange==='CRYPTO'?'selected':''}>₿ Crypto</option>
+                <option value="FX" ${state.techExchange==='FX'?'selected':''}>🪙 ${state.lang==='zh'?'金銀外匯':'Gold/FX'}</option>
+                <option value="OTHER" ${state.techExchange==='OTHER'?'selected':''}>🌐 ${state.lang==='zh'?'其他 (含後綴如 .L/.T)':'Other (.L/.T/.AX)'}</option>
+              </select>
+              <input id="dTechSearch" class="num-input" style="flex:1;min-width:210px" placeholder="${state.techExchange==='HKEX' ? (state.lang==='zh'?'輸入港股代號 (如 0700、2800、3110；可逗號批次)':'HKEX ticker (e.g. 0700, 2800, 3110)') : state.techExchange==='US' ? (state.lang==='zh'?'輸入美股代號 (如 SPY、AAPL、GLD、NVDA)':'US ticker (e.g. SPY, AAPL, GLD)') : (state.lang==='zh'?'請先選擇交易所，再輸入代號（支援逗號批次）':'Select exchange first, then enter ticker(s)')}" onkeydown="if(event.key==='Enter') lookupTechTicker('dTechSearch')" />
               <button class="btn-primary" onclick="lookupTechTicker('dTechSearch')">${state.techLoading ? '⏳' : (state.lang==='zh'?'查詢分析':'Analyze')}</button>
               <button class="btn-secondary" onclick="hydrateActiveTechQuotes(true)">↻ ${state.lang==='zh'?'刷新即時行情':'Refresh Quotes'}</button>
             </div>
