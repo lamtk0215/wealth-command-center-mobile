@@ -351,6 +351,8 @@
   <div id="app"></div>
   <div id="tooltip" class="chart-tooltip"></div>
 
+  <!-- SheetJS (bundled locally for offline .xlsx/.xls/.csv parsing; no CDN dependency) -->
+  <script src="./xlsx.full.min.js"></script>
   <script>
     const T = {
       zh: {
@@ -363,7 +365,7 @@
         dpsTitle: "全球存款與投資帳戶保障監控 (HK / 海外 / 券商)", dpsLimit: "各區保障上限", dpsOver: "超出保障上限", dpsSafe: "受保障",
         holdingsTitle: "核心持倉與 1 個月技術面快覽", colAsset: "資產 / 代號", colVal: "市值", colYield: "孳息率", colRange: "1M 支持位 — 阻力位",
         addRow: "補加遺漏紀錄", scanDup: "掃描重複項", rmDup: "一鍵去重", noDup: "未發現重複紀錄", dupFound: "偵測到疑似重複紀錄",
-        dlTemplate: "下載標準 CSV / Excel 模板", upTemplate: "上傳 CSV / Excel 模板", upScan: "上傳結單掃描 (OCR)",
+        dlTemplate: "📄 下載 Excel 範本 (Download Excel Template)", upTemplate: "📊 匯入 Excel (Import Excel)", upScan: "上傳結單掃描 (OCR)",
         simTitle: "多資金池現金配置 What-If 模擬器", simPool: "總現金配置池", simIdle: "剩餘閒置現金",
         simBefore: "目前組合", simAfter: "模擬配置後", simYield: "模擬後加權孳息率", simDelta: "預計每年新增被動收入",
         signOut: "登出", unlock: "解鎖個人財富空間",
@@ -379,7 +381,7 @@
         dpsTitle: "Deposit & Brokerage Protection Monitor (HK / Overseas)", dpsLimit: "Local Limits", dpsOver: "Exceeds Limit", dpsSafe: "Protected",
         holdingsTitle: "Core Holdings & 1M Technical Range", colAsset: "Asset / Symbol", colVal: "Value", colYield: "Yield", colRange: "1M Support — Resistance",
         addRow: "Add Missing Row", scanDup: "Scan Duplicates", rmDup: "Remove Duplicates", noDup: "No duplicates found", dupFound: "Duplicate records detected",
-        dlTemplate: "Download CSV / Excel Template", upTemplate: "Upload CSV / Excel", upScan: "Upload Scan (OCR)",
+        dlTemplate: "📄 Download Excel Template", upTemplate: "📊 Import Excel", upScan: "Upload Scan (OCR)",
         simTitle: "Multi-Pool Cash Allocation What-If Simulator", simPool: "Total Cash Pool", simIdle: "Remaining Idle Cash",
         simBefore: "Current Portfolio", simAfter: "Simulated Portfolio", simYield: "Simulated Blended Yield", simDelta: "Est. Annual Income Uplift",
         signOut: "Sign Out", unlock: "Unlock Private Vault",
@@ -388,47 +390,30 @@
     };
 
     const SEED_LEDGER = [
-      { id: "REC-001", type: "Asset", inst: "Bank A", cls: "定期存款", sym: "TD-DEMO1", name: "Sample 3M Time Deposit", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.035, mat: "2027-03-01", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-002", type: "Asset", inst: "Bank A", cls: "活期現金", sym: "", name: "Sample Savings Account", ccy: "HKD", local: 25000, fx: 1.0, yld: 0.005, mat: "", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-003", type: "Asset", inst: "Bank B", cls: "定期存款", sym: "TD-DEMO2", name: "Sample 6M Time Deposit", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.035, mat: "2027-06-01", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-004", type: "Asset", inst: "Brokerage Demo", cls: "債券/Bond", sym: "SGOV", name: "Sample Short-Term Bond ETF", ccy: "USD", local: 5000, fx: 7.78, yld: 0.045, mat: "", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-005", type: "Asset", inst: "Brokerage Demo", cls: "債券/Bond", sym: "TLT", name: "Sample Long-Term Bond ETF", ccy: "USD", local: 2000, fx: 7.78, yld: 0.040, mat: "", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-006", type: "Asset", inst: "Brokerage Demo", cls: "股票/ETF", sym: "2800.HK", name: "Sample Index ETF", ccy: "HKD", local: 20000, fx: 1.0, yld: 0.035, mat: "", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-007", type: "Asset", inst: "Brokerage Demo", cls: "股票/ETF", sym: "3466.HK", name: "Sample Dividend ETF", ccy: "HKD", local: 15000, fx: 1.0, yld: 0.050, mat: "", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-008", type: "Asset", inst: "Retirement Demo", cls: "退休金 Retirement Fund", sym: "", name: "Sample Retirement Fund", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-009", type: "Asset", inst: "Demo Property", cls: "物業 Property", sym: "", name: "Sample Residence", ccy: "HKD", local: 1000000, fx: 1.0, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-010", type: "Liability", inst: "Bank B", cls: "按揭 Mortgage", sym: "", name: "Sample Mortgage Loan", ccy: "HKD", local: 500000, fx: 1.0, yld: 0.035, mat: "2045-01-01", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-011", type: "Liability", inst: "Card Demo A", cls: "信用卡 Credit Card", sym: "", name: "Sample Credit Card A", ccy: "HKD", local: 5000, fx: 1.0, yld: 0.0, mat: "2027-01-15", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-012", type: "Asset", inst: "Bank A", cls: "金銀外匯", sym: "GOLD", name: "Sample Gold Allocation", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" },
-      { id: "REC-013", type: "Asset", inst: "Exchange Demo", cls: "加密貨幣 Crypto", sym: "BTC-USD", name: "Sample Crypto Allocation", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" }
+      { id: "REC-001", type: "Asset", inst: "Bank A", cls: "活期現金", sym: "", name: "Sample Savings Account", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.005, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-002", type: "Asset", inst: "Bank B", cls: "定期存款", sym: "TD-DEMO1", name: "Sample 3M Time Deposit", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.035, mat: "2027-03-01", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-003", type: "Asset", inst: "Brokerage Demo", cls: "股票/ETF", sym: "2800.HK", name: "Sample HK Index ETF (1,000 shs)", ccy: "HKD", local: 20000, fx: 1.0, yld: 0.035, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-004", type: "Asset", inst: "Brokerage Demo", cls: "股票/ETF", sym: "SPY", name: "Sample US S&P 500 ETF (10 shs)", ccy: "USD", local: 5000, fx: 7.78, yld: 0.013, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-005", type: "Asset", inst: "Retirement Demo", cls: "退休金 Retirement Fund", sym: "", name: "Sample Retirement Fund", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-006", type: "Asset", inst: "Demo Property", cls: "物業 Property", sym: "", name: "Sample Residence", ccy: "HKD", local: 1000000, fx: 1.0, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-007", type: "Liability", inst: "Bank B", cls: "按揭 Mortgage", sym: "", name: "Sample Mortgage Loan", ccy: "HKD", local: 500000, fx: 1.0, yld: 0.035, mat: "2045-01-01", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-008", type: "Liability", inst: "Card Demo A", cls: "信用卡 Credit Card", sym: "", name: "Sample Credit Card A", ccy: "HKD", local: 5000, fx: 1.0, yld: 0.0, mat: "2027-01-15", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-009", type: "Asset", inst: "Bank A", cls: "金銀外匯", sym: "GOLD", name: "Sample Gold Allocation", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-010", type: "Asset", inst: "Exchange Demo", cls: "加密貨幣 Crypto", sym: "BTC-USD", name: "Sample Crypto Allocation", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" }
     ];
 
-    const TECH_BASE = [
-      { sym: "SGOV", price: 100.52, entry: 100.40, high52w: 100.78, chg: +0.4, sup: 100.18, res: 100.68, trend: "Sideways", rsi: 54.2, vol: 1.1, yld: "4.85%", val: 10000,
-        patternZh: "窄幅橫行 · 短債防禦", patternEn: "Tight Range · Yield Defense",
-        macroZh: "利率預期偏鷹（維持高息或加息風險），長債受壓反而利好 0–3 個月短線美債，幾乎零存續期風險且穩定鎖定 ~4.85% 現金息率。",
-        macroEn: "Hawkish rate outlook pressures long bonds while favoring 0–3M T-Bills, locking in ~4.85% yield with minimal duration risk." },
-      { sym: "TLT", price: 91.40, entry: 91.00, high52w: 101.64, chg: -1.8, sup: 89.50, res: 94.80, trend: "Bearish", rsi: 27.4, vol: 14.8, yld: "4.40%", val: 10000,
-        patternZh: "貼近支持位 · RSI 超賣", patternEn: "Near Support · RSI Oversold",
-        macroZh: "市場傾向睇高息維持更久甚至再加息，20 年期長債息率抽升令 TLT 受壓（相對利好短線美債）；但 RSI 跌破 30 進入超賣區，接近 89.50 關鍵支持位。",
-        macroEn: "Higher-for-longer / hike fears push long-end yields up, pressuring TLT (favoring short T-Bills); however RSI < 30 signals oversold near 89.50 support." },
-      { sym: "3466.HK", price: 10.68, entry: 10.50, high52w: 11.20, chg: +2.6, sup: 10.25, res: 11.05, trend: "Bullish", rsi: 62.8, vol: 13.5, yld: "6.20%", val: 10000,
-        patternZh: "向上突破回測支持", patternEn: "Breakout & Support Retest",
-        macroZh: "南向資金持續流入香港高息國企及銀行板塊，股價突破前橫行區後正回測支持位，兼享 6.2% 高息防守性。",
-        macroEn: "Southbound inflows into HK high-dividend SOEs & banks; price broke above prior range and is retesting support with a 6.2% yield cushion." },
-      { sym: "2800.HK", price: 20.45, entry: 20.10, high52w: 22.80, chg: +3.2, sup: 19.60, res: 21.30, trend: "Bullish", rsi: 66.5, vol: 21.5, yld: "3.40%", val: 10000,
-        patternZh: "橫行區間向上突破", patternEn: "Horizontal Range Breakout",
-        macroZh: "受惠中港政策預期改善及估值修復，恒指放量突破近一個月橫行區間，短線留意 21.30 阻力位獲利回吐壓力。",
-        macroEn: "Policy optimism & valuation re-rating drove an upward breakout from the 1M range; watch 21.30 resistance for near-term profit-taking." },
-      { sym: "TSLA", price: 342.50, entry: 330.00, high52w: 368.00, chg: +8.4, sup: 318.2, res: 359.8, trend: "Bullish", rsi: 74.2, vol: 54.2, yld: "0.00%", val: 0,
-        patternZh: "強勢突破 · RSI 超買", patternEn: "Momentum Breakout · Overbought",
-        macroZh: "受 AI 自動駕駛及機器人敘事帶動，短線動能極強但 RSI 已升破 70 超買區且波幅高達 54%，不宜盲目追高，宜留意回測 318 支持。",
-        macroEn: "AI/FSD momentum fuels strong rally, but RSI > 70 and 54% volatility flag pullback risk; watch 318 support on any retest." },
-      { sym: "GC=F", price: 2685.0, entry: 2640.0, high52w: 2790.0, chg: +4.6, sup: 2590.0, res: 2740.0, trend: "Bullish", rsi: 72.6, vol: 15.4, yld: "0.00%", val: 0,
-        patternZh: "高位整固 · 避險突破", patternEn: "High Consolidation · Safe-Haven",
-        macroZh: "各國央行持續增持黃金加上地緣政治避險需求，金價雖面對美元偏強仍維持強勢，短線 RSI 偏高留意 2740 阻力。",
-        macroEn: "Central bank buying & geopolitical hedging keep gold resilient despite strong USD; elevated RSI warrants caution near 2740 resistance." }
-    ];
+    // Dynamic technical analysis store — populated strictly from active vault holdings (zero hardcoded default tickers)
+    const TECH_BASE = [];
+    const TECH_FALLBACK_HINTS = {
+      "2800.HK": { price: 20.45, entry: 20.00, high52w: 22.80, chg: +2.4, sup: 19.60, res: 21.30, trend: "Bullish", rsi: 58.5, vol: 21.0, iv: 21.0,
+        patternZh: "大市指數 ETF · 區間整固", patternEn: "Broad HK Index ETF · Range Consolidation",
+        macroZh: "按帳本持倉自動追蹤 1 個月支持位、阻力位與 IV 波幅區間，可自行調整買入價與 IV%。",
+        macroEn: "Auto-tracked from your active holdings with 1M support/resistance & IV volatility cone." },
+      "SPY": { price: 585.0, entry: 575.0, high52w: 610.0, chg: +1.8, sup: 565.0, res: 605.0, trend: "Bullish", rsi: 60.2, vol: 16.5, iv: 16.5,
+        patternZh: "美股大盤 ETF · 穩步上行", patternEn: "Broad US Index ETF · Steady Uptrend",
+        macroZh: "按帳本持倉自動追蹤 1 個月支持位、阻力位與 IV 波幅區間，可自行調整買入價與 IV%。",
+        macroEn: "Auto-tracked from your active holdings with 1M support/resistance & IV volatility cone." }
+    };
 
     const FX_TECH_BASE = [
       { sym: "USD/HKD", price: 7.782, entry: 7.775, high52w: 7.848, chg: +0.12, sup: 7.752, res: 7.810, trend: "Sideways", rsi: 51.0, vol: 1.2, yld: "4.85%", val: 10000,
@@ -488,9 +473,9 @@
     const PALETTE = ["#3B82F6", "#10B981", "#F59E0B", "#8B5CF6", "#06B6D4", "#EC4899", "#F97316", "#14B8A6", "#6366F1"];
 
     const DEFAULT_SIM_ASSETS = [
-      { id: "sim-1", name: "SGOV Treasury ETF", yieldPct: 4.85, pct: 40, color: "emerald" },
-      { id: "sim-2", name: "TLT 20+ Yr Bond ETF", yieldPct: 4.40, pct: 20, color: "" },
-      { id: "sim-3", name: "New Time Deposit", yieldPct: 3.80, pct: 25, color: "gold" }
+      { id: "sim-1", name: "Sample Bond ETF", yieldPct: 4.00, pct: 40, color: "emerald" },
+      { id: "sim-2", name: "Sample Index ETF", yieldPct: 3.50, pct: 25, color: "" },
+      { id: "sim-3", name: "Sample Time Deposit", yieldPct: 3.50, pct: 20, color: "gold" }
     ];
 
     const state = {
@@ -542,8 +527,9 @@
       showFireModal: false,
       showMobileFireDrawer: false,
       showCashFlowModal: false,
-      geminiApiKey: (typeof localStorage !== "undefined" && localStorage.getItem("wcc_gemini_key_v1")) || "",
+      geminiApiKey: "", // stored ONLY inside the AES-GCM encrypted vault payload
       scanPreviewRows: null,
+      scanSource: "",
       scanBusy: false,
       // Cash Simulator state (strict <= 100% total)
       cashPool: 0,
@@ -1069,10 +1055,10 @@
     function getActiveTechList() {
       if (state.techMode === "goldfx" || state.techMode === "fx") return state.fxTech;
       if (state.techMode === "crypto") return state.cryptoTech;
-      // Default "stock" tab: prioritize user's current held tickers from ledger
+      // Strict dynamic binding: ONLY show tradable equity/ETF/bond tickers held in the active profile (plus explicit user lookups)
       const heldSyms = new Set();
       (state.ledger || []).forEach(r => {
-        if (r.type === "Asset" && r.sym && !r.sym.startsWith("TD-")) {
+        if (r.type === "Asset" && r.sym && !r.sym.startsWith("TD-") && !isCurrentCashRow(r) && !isFixedDepositRow(r)) {
           const s = r.sym.trim().toUpperCase();
           if (s && !s.includes("GOLD") && !s.includes("XAU") && !s.includes("XAG") && !s.endsWith("-USD")) {
             heldSyms.add(s);
@@ -1083,25 +1069,30 @@
       heldSyms.forEach(sym => {
         if (!state.tech.some(x => x.sym.toUpperCase() === sym)) {
           const row = state.ledger.find(r => (r.sym || "").toUpperCase() === sym);
-          const estPx = sym.endsWith(".HK") ? 50.0 : 100.0;
-          state.tech.unshift({
+          const hint = TECH_FALLBACK_HINTS[sym];
+          const estPx = hint ? hint.price : (sym.endsWith(".HK") ? 50.0 : 100.0);
+          state.tech.push({
             sym,
-            price: estPx, entry: estPx, high52w: +(estPx * 1.15).toFixed(2),
-            chg: 0.0, sup: +(estPx * 0.94).toFixed(2), res: +(estPx * 1.07).toFixed(2),
-            trend: "Sideways", rsi: 52.0, vol: 24.0, iv: 24.0,
+            price: estPx,
+            entry: hint ? hint.entry : estPx,
+            high52w: hint ? hint.high52w : +(estPx * 1.15).toFixed(2),
+            chg: hint ? hint.chg : 0.0,
+            sup: hint ? hint.sup : +(estPx * 0.94).toFixed(2),
+            res: hint ? hint.res : +(estPx * 1.07).toFixed(2),
+            trend: hint ? hint.trend : "Sideways",
+            rsi: hint ? hint.rsi : 52.0,
+            vol: hint ? hint.vol : 22.0,
+            iv: hint ? hint.iv : 22.0,
             yld: row ? ((row.yld || 0) * 100).toFixed(2) + "%" : "0.00%",
             val: row ? row.local * row.fx : 0,
-            patternZh: "持倉追蹤 · 可自訂買入價與 IV", patternEn: "Portfolio Holding · Custom Entry & IV",
-            macroZh: "已自動從您的帳本持倉加入技術分析雷達，可調整 IV% 以計算 1 個月預測高低波幅。",
-            macroEn: "Auto-loaded from your portfolio ledger. Adjust IV% to model the 1-month expected range."
+            patternZh: hint ? hint.patternZh : "持倉追蹤 · 可自訂買入價與 IV",
+            patternEn: hint ? hint.patternEn : "Portfolio Holding · Custom Entry & IV",
+            macroZh: hint ? hint.macroZh : "已自動從您的帳本持倉加入技術分析雷達，可調整 IV% 以計算 1 個月預測高低波幅。",
+            macroEn: hint ? hint.macroEn : "Auto-loaded from your portfolio ledger. Adjust IV% to model the 1-month expected range."
           });
         }
       });
-      if (heldSyms.size > 0) {
-        const heldList = state.tech.filter(x => heldSyms.has(x.sym.toUpperCase()) || x.userAdded);
-        if (heldList.length > 0) return heldList;
-      }
-      return state.tech;
+      return state.tech.filter(x => heldSyms.has(x.sym.toUpperCase()) || x.userAdded);
     }
 
     async function lookupTechTicker(inputId) {
@@ -1332,7 +1323,99 @@
       return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     }
 
+    const EXCEL_TEMPLATE_HEADERS = [
+      "Institution / Platform 機構",
+      "Account / Asset Name 帳戶/資產名稱",
+      "Ticker / Code 代號",
+      "Category 類別",
+      "Type 類型 (Asset/Liability)",
+      "Currency 幣種",
+      "Quantity / Balance 數量/結餘",
+      "Yield / Interest % 年息率",
+      "Maturity Date 到期日 (YYYY-MM-DD)",
+      "Notes 備註"
+    ];
+    const VALID_IMPORT_CLASSES = ["活期現金", "定期存款", "股票/ETF", "債券/Bond", "金銀外匯", "加密貨幣 Crypto", "退休金 Retirement Fund", "物業 Property", "按揭 Mortgage", "信用卡 Credit Card", "保險 Insurance"];
+
+    function cleanImportNumber(v) {
+      if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
+      let s = String(v == null ? "" : v).trim();
+      if (!s) return NaN;
+      let neg = false;
+      if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+      s = s.replace(/HK\$|US\$|A\$|C\$|S\$|NZ\$|HKD|USD|AUD|CAD|GBP|EUR|JPY|CNY|RMB/gi, "")
+           .replace(/[$£€¥,\s%]/g, "");
+      const n = parseFloat(s);
+      if (!Number.isFinite(n)) return NaN;
+      return neg ? -n : n;
+    }
+
+    function normalizeImportClass(raw, type) {
+      const s = String(raw || "").trim();
+      if (!s) return type === "Liability" ? "信用卡 Credit Card" : "活期現金";
+      if (VALID_IMPORT_CLASSES.includes(s)) return s;
+      const l = s.toLowerCase();
+      if (/time|fixed|定期/.test(l)) return "定期存款";
+      if (/saving|current|cash|活期|現金/.test(l)) return "活期現金";
+      if (/bond|債/.test(l)) return "債券/Bond";
+      if (/gold|silver|fx|金|銀|外匯/.test(l)) return "金銀外匯";
+      if (/crypto|btc|eth|加密/.test(l)) return "加密貨幣 Crypto";
+      if (/mpf|retire|退休|強積金/.test(l)) return "退休金 Retirement Fund";
+      if (/property|物業/.test(l)) return "物業 Property";
+      if (/mortgage|loan|按揭/.test(l)) return "按揭 Mortgage";
+      if (/credit|card|信用/.test(l)) return "信用卡 Credit Card";
+      if (/insur|保險/.test(l)) return "保險 Insurance";
+      if (/stock|etf|equity|fund|股/.test(l)) return "股票/ETF";
+      return s;
+    }
+
     function downloadExcelTemplate() {
+      const samples = [
+        ["Bank A", "Sample Savings Account", "", "活期現金", "Asset", "HKD", 10000, 0.5, "", "Fictional sample — replace with your own"],
+        ["Brokerage Demo", "Sample ETF", "2800.HK", "股票/ETF", "Asset", "HKD", 25000, 3.0, "", "Market value or balance"],
+        ["Card Demo A", "Sample Credit Card", "", "信用卡 Credit Card", "Liability", "HKD", 1000, 0, "2027-01-15", "Liabilities use positive numbers"]
+      ];
+      const guide = [
+        ["Field 欄位", "Description 說明"],
+        ["Institution / Platform 機構", "Bank or broker, e.g. Bank A / Brokerage Demo"],
+        ["Account / Asset Name 帳戶/資產名稱", "Required. Used to match existing accounts"],
+        ["Ticker / Code 代號", "Optional, e.g. 2800.HK, SPY, GOLD, BTC-USD"],
+        ["Category 類別", "One of: " + VALID_IMPORT_CLASSES.join(" / ")],
+        ["Type 類型", "Asset or Liability (資產 / 負債)"],
+        ["Currency 幣種", "HKD, USD, AUD, GBP, CAD, EUR, JPY, CNY"],
+        ["Quantity / Balance 數量/結餘", "Required. Plain number; HK$ / US$ / commas are stripped automatically"],
+        ["Yield / Interest % 年息率", "Annual %, e.g. 3.5 for 3.5%"],
+        ["Maturity Date 到期日", "Optional, YYYY-MM-DD"],
+        ["Privacy 私隱", "File is parsed locally in your browser. Nothing is uploaded."]
+      ];
+      try {
+        if (typeof XLSX === "undefined") throw new Error("XLSX library unavailable");
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.aoa_to_sheet([EXCEL_TEMPLATE_HEADERS, ...samples]);
+        ws["!cols"] = [{ wch: 24 }, { wch: 30 }, { wch: 14 }, { wch: 22 }, { wch: 20 }, { wch: 12 }, { wch: 20 }, { wch: 18 }, { wch: 24 }, { wch: 34 }];
+        XLSX.utils.book_append_sheet(wb, ws, "Ledger");
+        const wsGuide = XLSX.utils.aoa_to_sheet(guide);
+        wsGuide["!cols"] = [{ wch: 34 }, { wch: 90 }];
+        XLSX.utils.book_append_sheet(wb, wsGuide, "Guide 說明");
+        XLSX.writeFile(wb, "Wealth_Command_Centre_Template.xlsx");
+        state.notice = state.lang === "zh"
+          ? "✓ 已下載 Excel 範本（含 3 筆虛構範例與欄位說明），填寫後按「📊 匯入 Excel」即可預覽與更新。"
+          : "✓ Downloaded Excel template (3 fictional sample rows + field guide). Fill it in, then use 'Import Excel'.";
+      } catch (err) {
+        const lines = [EXCEL_TEMPLATE_HEADERS, ...samples].map(r => r.map(csvEscape).join(","));
+        const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "Wealth_Command_Centre_Template.csv";
+        a.click();
+        URL.revokeObjectURL(url);
+        state.notice = state.lang === "zh" ? "✓ 已下載 CSV 範本（Excel 程式庫未載入，已改用 CSV）。" : "✓ Downloaded CSV template (Excel library unavailable).";
+      }
+      render();
+    }
+
+    function legacyDownloadLedgerCsv() {
       const cols = [
         "record_id","profile","updated_at","entry_type","institution","account_name",
         "asset_class","symbol","asset_name","currency","units","unit_cost","market_price",
@@ -1435,7 +1518,7 @@
         const cls = /信用|credit|card/i.test(txt) ? "信用卡 Credit Card"
           : /按揭|mortgage/i.test(txt) ? "按揭 Mortgage"
           : /定期|time deposit|fixed/i.test(txt) ? "定期存款"
-          : /債|bond|sgov|tlt/i.test(txt) ? "債券/Bond"
+          : /債|bond|treasury/i.test(txt) ? "債券/Bond"
           : /金|銀|外匯|gold|silver|fx/i.test(txt) ? "金銀外匯"
           : /幣|crypto|btc|eth|bitcoin/i.test(txt) ? "加密貨幣 Crypto"
           : /退休|mpf|retire/i.test(txt) ? "退休金 Retirement Fund"
@@ -1598,7 +1681,113 @@
       return out;
     }
 
-    function handleTemplateUpload(input) {
+    function readSpreadsheetRows(file) {
+      return new Promise((resolve, reject) => {
+        const isCsv = /\.(csv|tsv|txt)$/i.test(file.name || "");
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Unable to read file"));
+        reader.onload = () => {
+          try {
+            if (typeof XLSX !== "undefined") {
+              const wb = isCsv
+                ? XLSX.read(String(reader.result || "").replace(/^\uFEFF/, ""), { type: "string", raw: false })
+                : XLSX.read(new Uint8Array(reader.result), { type: "array", cellDates: true });
+              const firstSheet = wb.Sheets[wb.SheetNames[0]];
+              if (!firstSheet) throw new Error("Workbook has no worksheets");
+              resolve(XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "", raw: true, blankrows: false }));
+            } else if (isCsv) {
+              const text = String(reader.result || "").replace(/^\uFEFF/, "");
+              resolve(text.split(/\r?\n/).filter(l => l.trim()).map(parseCsvLine));
+            } else {
+              throw new Error("Excel parser unavailable — please save as .csv and retry");
+            }
+          } catch (err) { reject(err); }
+        };
+        if (isCsv) reader.readAsText(file, "UTF-8"); else reader.readAsArrayBuffer(file);
+      });
+    }
+
+    async function handleTemplateUpload(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      input.value = "";
+      try {
+        const rows = await readSpreadsheetRows(file);
+        const hdrIdx = rows.findIndex(r => Array.isArray(r) && r.filter(c => String(c).trim()).length >= 2);
+        if (hdrIdx < 0 || rows.length - hdrIdx < 2) throw new Error(state.lang === "zh" ? "檔案沒有可匯入的資料列" : "No data rows found");
+        const headers = rows[hdrIdx].map(h => String(h || "").trim().toLowerCase().replace(/[\s_\-\/().:（）：]/g, ""));
+        const used = new Set();
+        const findCol = (keys) => {
+          for (const k of keys) {
+            const i = headers.findIndex((h, idx) => !used.has(idx) && h && h.includes(k));
+            if (i >= 0) { used.add(i); return i; }
+          }
+          return -1;
+        };
+        const iId = headers.findIndex(h => h === "recordid" || h === "id");
+        if (iId >= 0) used.add(iId);
+        const iCls = findCol(["category", "assetclass", "class", "cls", "類別", "分類"]);
+        const iType = findCol(["entrytype", "type", "類型"]);
+        const iSym = findCol(["ticker", "symbol", "code", "sym", "代號"]);
+        const iCcy = findCol(["currency", "ccy", "幣種", "貨幣"]);
+        const iAmt = findCol(["quantitybalance", "localamount", "balance", "amount", "value", "結餘", "金額", "市值", "quantity", "數量"]);
+        const iYld = findCol(["yield", "interest", "annualyield", "rate", "yld", "息率", "利率"]);
+        const iMat = findCol(["maturity", "duedate", "mat", "到期"]);
+        const iName = findCol(["accountassetname", "assetname", "accountname", "name", "account", "名稱", "帳戶"]);
+        const iInst = findCol(["institution", "platform", "inst", "bank", "broker", "機構", "銀行", "平台"]);
+        if (iAmt < 0 || (iName < 0 && iInst < 0)) {
+          throw new Error(state.lang === "zh"
+            ? "缺少必要欄位（需包含「帳戶/資產名稱」及「數量/結餘」），請使用 Excel 範本。"
+            : "Missing required columns (Account/Asset Name and Quantity/Balance). Please use the Excel template.");
+        }
+        const cell = (r, i) => (i >= 0 && r[i] !== undefined && r[i] !== null ? r[i] : "");
+        const preview = [];
+        let skipped = 0;
+        for (let r = hdrIdx + 1; r < rows.length; r++) {
+          const row = rows[r];
+          if (!Array.isArray(row) || row.every(c => !String(c).trim())) continue;
+          const amt = cleanImportNumber(cell(row, iAmt));
+          const name = String(cell(row, iName)).trim();
+          const inst = String(cell(row, iInst)).trim();
+          if (!Number.isFinite(amt) || (!name && !inst)) { skipped++; continue; }
+          const typeRaw = String(cell(row, iType)).trim();
+          const type = /liab|負債/i.test(typeRaw) || amt < 0 ? "Liability" : "Asset";
+          const ccyRaw = String(cell(row, iCcy) || "HKD").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
+          const ccy = FX_MAP[ccyRaw] ? ccyRaw : "HKD";
+          let yld = iYld >= 0 ? cleanImportNumber(cell(row, iYld)) : NaN;
+          if (Number.isFinite(yld)) yld = yld > 1 ? yld / 100 : yld; else yld = null;
+          let mat = cell(row, iMat);
+          if (mat instanceof Date) mat = mat.toISOString().slice(0, 10);
+          mat = String(mat || "").trim();
+          const item = {
+            id: iId >= 0 ? String(cell(row, iId)).trim() : "",
+            inst: inst || "Imported",
+            name: name || inst,
+            cls: normalizeImportClass(cell(row, iCls), type),
+            type,
+            ccy,
+            local: Math.abs(amt),
+            sym: String(cell(row, iSym)).trim().toUpperCase(),
+            yld,
+            mat,
+            src: "Excel_Import"
+          };
+          item.targetId = findBestMatchingLedgerId(item);
+          preview.push(item);
+        }
+        if (!preview.length) throw new Error(state.lang === "zh" ? "未找到有效資料列（結餘需為數字）" : "No valid rows found (balance must be numeric)");
+        state.scanSource = "Excel_Import";
+        state.scanPreviewRows = preview;
+        state.notice = state.lang === "zh"
+          ? `📊 已讀取「${file.name}」${preview.length} 筆資料${skipped ? `（略過 ${skipped} 筆無效列）` : ""}，請於預覽視窗核對後確認。`
+          : `📊 Read ${preview.length} row(s) from "${file.name}"${skipped ? ` (skipped ${skipped} invalid)` : ""}. Review in the preview, then confirm.`;
+      } catch (err) {
+        state.notice = (state.lang === "zh" ? "✗ Excel 匯入失敗：" : "✗ Excel import failed: ") + (err.message || err);
+      }
+      render();
+    }
+
+    function legacyHandleCsvTemplate(input) {
       const file = input.files?.[0];
       if (!file) return;
       const reader = new FileReader();
@@ -1656,6 +1845,12 @@
     }
 
     function handleScanUpload(input) {
+      // Route desktop statement uploads through the Gemini Vision scanner + confirmation preview (never silently writes)
+      if (!input || !input.files || !input.files.length) return;
+      scanBalanceScreenshots({ target: input });
+    }
+
+    function legacyMockScanUpload(input) {
       const file = input.files?.[0];
       if (!file) return;
       const baseId = Math.floor(100 + Math.random() * 800);
@@ -1808,7 +2003,7 @@
           if (r.mat && r.mat.length >= 7) {
             const matMonth = parseInt(r.mat.slice(5, 7), 10) - 1;
             if (matMonth === i) { amt = annual / 2; isConf = true; tag = t.confirmed; }
-          } else if (r.sym === "2800.HK" || r.sym === "3466.HK") {
+          } else if (r.sym === "2800.HK" || r.sym === "SPY") {
             if (i === 4 || i === 10) { amt = annual / 2; }
           } else {
             amt = annual / 12;
@@ -1959,7 +2154,8 @@
         monthlyFixedIncomeHkd: state.monthlyFixedIncomeHkd,
         monthlyFixedIncomesHkd: state.monthlyFixedIncomesHkd,
         monthlyExpensesHkd: state.monthlyExpensesHkd,
-        lastSnapshot: state.lastSnapshot
+        lastSnapshot: state.lastSnapshot,
+        geminiApiKey: state.geminiApiKey || ""
       });
       _saveChain = _saveChain.then(async () => {
         try {
@@ -1983,6 +2179,9 @@
 
     function clearMemoryState() {
       state.authed = false;
+      state.geminiApiKey = "";
+      state.scanPreviewRows = null;
+      state.scanSource = "";
       state.username = "";
       state.vaultHash = "";
       state.cryptoKey = null;
@@ -2044,14 +2243,16 @@
       const el = document.getElementById(inputId);
       const key = (el ? el.value : "").trim();
       state.geminiApiKey = key;
-      try {
-        if (key) localStorage.setItem("wcc_gemini_key_v1", key);
-        else localStorage.removeItem("wcc_gemini_key_v1");
-      } catch (e) {}
+      try { localStorage.removeItem("wcc_gemini_key_v1"); } catch (e) {} // purge any legacy plaintext copy
+      const encrypted = !!state.cryptoKey;
       saveVaultData();
       state.notice = state.lang === "zh"
-        ? (key ? "✓ 已於本機儲存 Gemini API Key（僅供截圖辨識，絕不傳送至第三方伺服器）。" : "✓ 已清除本機 Gemini API Key。")
-        : (key ? "✓ Saved Gemini API Key locally (used only for direct Gemini Vision calls)." : "✓ Cleared local Gemini API Key.");
+        ? (key
+            ? (encrypted ? "✓ Gemini API Key 已以 AES-GCM 256-bit 加密儲存於您的本機帳本。" : "✓ Gemini API Key 已暫存於記憶體（示範模式不會儲存，關閉分頁即清除）。")
+            : "✓ 已清除 Gemini API Key。")
+        : (key
+            ? (encrypted ? "✓ Gemini API Key encrypted (AES-GCM 256-bit) inside your local vault." : "✓ Gemini API Key held in memory only (Demo mode does not persist it).")
+            : "✓ Cleared Gemini API Key.");
       render();
     }
 
@@ -2104,6 +2305,17 @@
     }
 
     function findBestMatchingLedgerId(item) {
+      if (item.id && (state.ledger || []).some(r => r.id === item.id)) return item.id;
+      const exact = (state.ledger || []).find(r =>
+        (r.inst || "").trim().toLowerCase() === (item.inst || "").trim().toLowerCase() &&
+        (r.name || "").trim().toLowerCase() === (item.name || "").trim().toLowerCase() &&
+        (r.ccy || "HKD").toUpperCase() === (item.ccy || "HKD").toUpperCase()
+      );
+      if (exact) return exact.id;
+      if (item.sym) {
+        const symMatch = (state.ledger || []).find(r => r.sym && r.sym.toUpperCase() === item.sym.toUpperCase() && (r.inst || "").toLowerCase() === (item.inst || "").toLowerCase());
+        if (symMatch) return symMatch.id;
+      }
       const instL = (item.inst || "").toLowerCase();
       const nameL = (item.name || "").toLowerCase();
       const ccyU = (item.ccy || "HKD").toUpperCase();
@@ -2150,17 +2362,18 @@ Return ONLY valid JSON matching this schema:
 {
   "items": [
     {
-      "inst": "Bank or platform name (e.g. HSBC, Standard Chartered, BOCHK, IBKR, Futu, Citibank)",
-      "name": "Account or asset name (e.g. HKD Savings, USD Cash, Visa Signature)",
+      "institution": "Bank or platform name (e.g. HSBC, BOC, Longbridge, Syfe, IBKR, Futu)",
+      "accountType": "Savings, Current, Time Deposit, Brokerage Cash, Portfolio Value, Credit Card, Loan",
+      "accountName": "Account or asset name (e.g. HKD Savings, USD Cash, Visa Signature)",
       "cls": "One of: 活期現金, 定期存款, 股票/ETF, 債券/Bond, 金銀外匯, 加密貨幣 Crypto, 退休金 Retirement Fund, 信用卡 Credit Card, 按揭 Mortgage",
       "type": "Asset or Liability",
-      "ccy": "3-letter ISO currency code (HKD, USD, AUD, GBP, CAD, EUR, JPY, CNY)",
-      "local": 12345.67,
+      "currency": "3-letter ISO currency code (HKD, USD, AUD, GBP, CAD, EUR, JPY, CNY)",
+      "balance": 12345.67,
       "sym": "Optional ticker symbol if stock/ETF/crypto, else empty string"
     }
   ]
 }
-Use positive numbers for 'local'. If a credit card balance or loan is shown, set type='Liability' and cls='信用卡 Credit Card' or '按揭 Mortgage'.`;
+Use positive plain numbers for 'balance' (no currency symbols or commas). Return one item per account and per currency; never sum different currencies together. If a credit card balance or loan is shown, set type='Liability' and cls='信用卡 Credit Card' or '按揭 Mortgage'.`;
         const respJson = await callGeminiVisionWithRetry(apiKey, [{ text: prompt }, ...imgParts]);
         const rawText = respJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
         const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
@@ -2169,16 +2382,27 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
         if (!items.length) {
           throw new Error(state.lang === "zh" ? "截圖中未偵測到有效帳戶結餘" : "No account balances detected in screenshot(s)");
         }
+        state.scanSource = "Gemini_Vision";
         state.scanPreviewRows = items.map((it, idx) => {
-          const ccy = String(it.ccy || "HKD").toUpperCase().slice(0, 3);
+          const ccy = String(it.currency || it.ccy || "HKD").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
+          const acctType = String(it.accountType || "");
+          const isLiab = it.type === "Liability" || /credit|card|loan|mortgage/i.test(acctType);
+          const inferredCls = /time\s*deposit|fixed/i.test(acctType) ? "定期存款"
+            : /portfolio|brokerage|stock|etf|fund/i.test(acctType) ? "股票/ETF"
+            : /mortgage|loan/i.test(acctType) ? "按揭 Mortgage"
+            : /credit|card/i.test(acctType) ? "信用卡 Credit Card"
+            : "活期現金";
           const row = {
-            inst: String(it.inst || "Bank").trim(),
-            name: String(it.name || `Detected Account ${idx + 1}`).trim(),
-            cls: String(it.cls || (it.type === "Liability" ? "信用卡 Credit Card" : "活期現金")),
-            type: it.type === "Liability" ? "Liability" : "Asset",
+            inst: String(it.institution || it.inst || "Bank").trim(),
+            name: String(it.accountName || it.name || acctType || `Detected Account ${idx + 1}`).trim(),
+            cls: String(it.cls || inferredCls),
+            type: isLiab ? "Liability" : "Asset",
             ccy: FX_MAP[ccy] ? ccy : "HKD",
-            local: Math.abs(Number(it.local || 0)),
-            sym: String(it.sym || "").toUpperCase()
+            local: Math.abs(cleanImportNumber(it.balance !== undefined ? it.balance : it.local) || 0),
+            sym: String(it.sym || "").toUpperCase(),
+            yld: null,
+            mat: "",
+            src: "Gemini_Vision"
           };
           row.targetId = findBestMatchingLedgerId(row);
           return row;
@@ -2196,8 +2420,9 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
 
     function updateScanRow(idx, field, val) {
       if (!Array.isArray(state.scanPreviewRows) || !state.scanPreviewRows[idx]) return;
-      if (field === "local") state.scanPreviewRows[idx].local = Math.max(0, Number(val) || 0);
+      if (field === "local") state.scanPreviewRows[idx].local = Math.max(0, cleanImportNumber(val) || 0);
       else state.scanPreviewRows[idx][field] = val;
+      if (["targetId", "local", "ccy", "type"].includes(field)) render();
     }
 
     function removeScanRow(idx) {
@@ -2212,40 +2437,50 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
       let updatedCount = 0, createdCount = 0;
       state.scanPreviewRows.forEach((row, idx) => {
         const fx = FX_MAP[row.ccy] || 1.0;
+        const srcTag = row.src || state.scanSource || "Gemini_Vision";
         if (row.targetId && row.targetId !== "__NEW__") {
           const existing = state.ledger.find(r => r.id === row.targetId);
           if (existing) {
             existing.local = Number(row.local) || 0;
             existing.ccy = row.ccy;
             existing.fx = fx;
-            existing.src = "Gemini_Vision";
+            existing.type = row.type === "Liability" ? "Liability" : "Asset";
+            if (row.cls) existing.cls = row.cls;
+            if (row.sym && !existing.sym) existing.sym = row.sym;
+            if (typeof row.yld === "number" && Number.isFinite(row.yld)) existing.yld = row.yld;
+            if (row.mat) existing.mat = row.mat;
+            existing.src = srcTag;
             updatedCount++;
             return;
           }
         }
         state.ledger.unshift({
-          id: "SCAN-" + Date.now().toString().slice(-4) + "-" + (idx + 1),
+          id: (srcTag === "Excel_Import" ? "XLS-" : "SCAN-") + Date.now().toString().slice(-4) + "-" + (idx + 1),
           type: row.type === "Liability" ? "Liability" : "Asset",
           inst: row.inst || "Imported",
           cls: row.cls || "活期現金",
           sym: row.sym || "",
-          name: row.name || "Scanned Balance",
+          name: row.name || "Imported Balance",
           ccy: row.ccy || "HKD",
           local: Number(row.local) || 0,
           fx,
-          yld: 0,
-          mat: "",
-          src: "Gemini_Vision",
+          yld: typeof row.yld === "number" && Number.isFinite(row.yld) ? row.yld : 0,
+          mat: row.mat || "",
+          src: srcTag,
           status: "Confirmed"
         });
         createdCount++;
       });
       state.scanPreviewRows = null;
-      state.isDemo = false;
+      state.scanSource = "";
+      state.dupIds = [];
+      state.dupScanned = false;
+      if (state.vaultHash !== "DEMO") state.isDemo = false;
+      const persisted = !!state.cryptoKey;
       await saveVaultData();
       state.notice = state.lang === "zh"
-        ? `✓ 已更新 ${updatedCount} 個現有帳戶、新增 ${createdCount} 筆紀錄，並以 AES-GCM 256-bit 加密儲存。`
-        : `✓ Updated ${updatedCount} existing account(s) and created ${createdCount} new entry(s), encrypted & saved.`;
+        ? `✓ 已更新 ${updatedCount} 個現有帳戶、新增 ${createdCount} 筆紀錄${persisted ? "，並以 PBKDF2 + AES-GCM 256-bit 加密儲存。" : "（示範模式：僅保存於記憶體）。"}`
+        : `✓ Updated ${updatedCount} account(s), created ${createdCount} entry(s)${persisted ? " — encrypted (PBKDF2 + AES-GCM 256) & saved." : " (Demo mode: in-memory only)."}`;
       render();
     }
 
@@ -2264,7 +2499,7 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
             type: "Asset or Liability",
             inst: "Bank or broker name (e.g. HSBC, IBKR)",
             cls: "Asset/Liability category from validClasses",
-            sym: "Ticker symbol (optional, e.g. SGOV, 2800.HK, GOLD, BTC-USD)",
+            sym: "Ticker symbol (optional, e.g. 2800.HK, SPY, GOLD, BTC-USD)",
             name: "Item description",
             ccy: "Currency code (HKD, USD, GBP, AUD, CAD, EUR, JPY, CNY)",
             local: "Amount in local currency (positive number)",
@@ -2283,7 +2518,7 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
         ledger: [
           { id: "TPL-001", type: "Asset", inst: "Bank A", cls: "活期現金", sym: "", name: "Sample Savings Account", ccy: "HKD", local: 25000, fx: 1.0, yld: 0.005, mat: "", src: "JSON_Template", status: "Confirmed" },
           { id: "TPL-002", type: "Asset", inst: "Bank B", cls: "定期存款", sym: "TD-DEMO", name: "Sample 3M Time Deposit", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.035, mat: "2027-03-31", src: "JSON_Template", status: "Confirmed" },
-          { id: "TPL-003", type: "Asset", inst: "Brokerage Demo", cls: "債券/Bond", sym: "SGOV", name: "Sample Short-Term Bond ETF", ccy: "USD", local: 2000, fx: 7.78, yld: 0.045, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-003", type: "Asset", inst: "Brokerage Demo", cls: "股票/ETF", sym: "SPY", name: "Sample Broad Market ETF", ccy: "USD", local: 5000, fx: 7.78, yld: 0.013, mat: "", src: "JSON_Template", status: "Confirmed" },
           { id: "TPL-004", type: "Asset", inst: "Brokerage Demo", cls: "股票/ETF", sym: "2800.HK", name: "Sample Index ETF", ccy: "HKD", local: 20000, fx: 1.0, yld: 0.035, mat: "", src: "JSON_Template", status: "Confirmed" },
           { id: "TPL-005", type: "Asset", inst: "Bank A", cls: "金銀外匯", sym: "GOLD", name: "Sample Gold Allocation", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
           { id: "TPL-006", type: "Asset", inst: "Exchange Demo", cls: "加密貨幣 Crypto", sym: "BTC-USD", name: "Sample Crypto Spot", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
@@ -2574,6 +2809,12 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
         state.monthlyFixedIncomesHkd = Array.isArray(loaded.monthlyFixedIncomesHkd) && loaded.monthlyFixedIncomesHkd.length === 12 ? loaded.monthlyFixedIncomesHkd : null;
         state.monthlyExpensesHkd = Array.isArray(loaded.monthlyExpensesHkd) && loaded.monthlyExpensesHkd.length === 12 ? loaded.monthlyExpensesHkd : null;
         state.lastSnapshot = loaded.lastSnapshot || null;
+        state.geminiApiKey = typeof loaded.geminiApiKey === "string" ? loaded.geminiApiKey : "";
+        try {
+          const legacyKey = localStorage.getItem("wcc_gemini_key_v1");
+          if (legacyKey && !state.geminiApiKey) state.geminiApiKey = legacyKey; // migrate into encrypted vault
+          localStorage.removeItem("wcc_gemini_key_v1");
+        } catch (e) {}
       } else {
         // New user: start with completely empty vault (all numbers = 0)
         state.ledger = [];
@@ -2945,7 +3186,12 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
                 <button class="btn-primary" style="padding:8px 12px;font-size:12px;flex-shrink:0" onclick="lookupTechTicker('mTechSearch')">${state.techLoading ? '⏳' : (zh ? '分析' : 'Go')}</button>
               </div>
             </div>
-            ${techList.map(x => {
+            ${techList.length === 0 ? `
+              <div class="m-card" style="text-align:center;padding:22px 16px;color:var(--text-muted);font-size:12px;line-height:1.6">
+                <div style="font-size:22px;margin-bottom:6px">📊</div>
+                <div>${zh ? '目前帳戶未持有股票或 ETF 資產，新增持倉後將自動顯示一個月技術走勢及支持／阻力位分析。' : 'No stock or ETF holdings in this profile yet. Add a holding to automatically display 1-month technical trends and support/resistance analysis.'}</div>
+              </div>
+            ` : techList.map(x => {
               const isOpen = state.expandedTechSym === x.sym;
               const sl = x.sl !== undefined ? x.sl : x.sup;
               const tp = x.tp !== undefined ? x.tp : x.res;
@@ -3006,18 +3252,14 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
             <div class="m-card">
               <div style="font-size:15px;font-weight:800;margin-bottom:8px">📂 ${zh ? '帳本匯入、範本與 OCR 掃描' : 'Import, Template & OCR Scan'}</div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                <button class="btn-secondary" style="padding:10px;font-size:12px" onclick="downloadExcelTemplate()">⬇️ ${zh ? '下載 CSV 範本' : 'CSV Template'}</button>
+                <button class="btn-secondary" style="padding:10px;font-size:12px" onclick="downloadExcelTemplate()">📄 ${zh ? '下載 Excel 範本' : 'Excel Template'}</button>
                 <label class="btn-primary" style="padding:10px;font-size:12px;text-align:center;cursor:pointer">
-                  📄 ${zh ? '上傳多檔 CSV/JSON' : 'Upload Files'}
-                  <input type="file" multiple accept=".csv,.tsv,.txt,.json" style="display:none" onchange="handleFolderOrFilesUpload(event)" />
+                  📊 ${zh ? '匯入 Excel / CSV' : 'Import Excel'}
+                  <input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleTemplateUpload(this)" />
                 </label>
                 <label class="btn-primary" style="grid-column:1 / -1;padding:10px;font-size:12px;text-align:center;cursor:pointer">
                   📸 ${state.scanBusy ? (zh ? '辨識中...' : 'Scanning...') : (zh ? '上傳截圖更新結餘 (Scan Balance)' : 'Scan Balance Screenshots')}
                   <input type="file" accept="image/*" multiple style="display:none" onchange="scanBalanceScreenshots(event)" />
-                </label>
-                <label class="btn-secondary" style="grid-column:1 / -1;padding:10px;font-size:12px;text-align:center;cursor:pointer">
-                  📷 ${zh ? '結單 OCR 掃描' : 'Scan Statement OCR'}
-                  <input type="file" accept="image/*,.pdf" style="display:none" onchange="runMockOcr(event)" />
                 </label>
               </div>
               ${Array.isArray(state.gdrivePreviewRows) && state.gdrivePreviewRows.length ? `
@@ -3065,14 +3307,21 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
                 <div style="display:flex;justify-content:space-between"><span style="color:var(--text-muted)">${zh ? '上次備份' : 'Last Backup'}</span><strong>${state.lastBackupAt ? new Date(state.lastBackupAt).toLocaleString() : (zh ? '尚未備份' : 'Never')}</strong></div>
               </div>
               <div style="display:flex;flex-direction:column;gap:8px">
-                <button class="btn-primary" style="width:100%;padding:11px" onclick="exportJsonBackup()">⬇️ ${zh ? '匯出本地備份 (.json)' : 'Export Local Backup (.json)'}</button>
+                <button class="btn-primary" style="width:100%;padding:11px" onclick="exportJsonBackup()">⬇️ ${zh ? '匯出本機備份 (Export JSON)' : 'Export Local Backup (.json)'}</button>
                 <label class="btn-secondary" style="width:100%;padding:11px;text-align:center;cursor:pointer">
-                  ⬆️ ${zh ? '匯入備份還原 (.json)' : 'Import Restore (.json)'}
+                  ⬆️ ${zh ? '匯入備份還原 (Import JSON)' : 'Import Restore (.json)'}
                   <input type="file" accept=".json,application/json" style="display:none" onchange="importJsonBackup(event)" />
                 </label>
-                <button class="btn-secondary" style="width:100%;padding:11px" onclick="downloadJsonTemplate()">📄 ${zh ? '下載 JSON 範本 (Download JSON Template)' : 'Download JSON Template'}</button>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                  <button class="btn-secondary" style="padding:10px;font-size:12px" onclick="downloadExcelTemplate()">📄 ${zh ? '下載 Excel 範本' : 'Excel Template'}</button>
+                  <label class="btn-secondary" style="padding:10px;font-size:12px;text-align:center;cursor:pointer">
+                    📊 ${zh ? '匯入 Excel' : 'Import Excel'}
+                    <input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleTemplateUpload(this)" />
+                  </label>
+                </div>
                 <div style="padding:10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle)">
-                  <div style="font-size:11px;font-weight:700;margin-bottom:6px">🔑 ${zh ? 'Gemini API Key（本機儲存，用於截圖辨識）' : 'Gemini API Key (Stored Locally for Vision Scan)'}</div>
+                  <div style="font-size:11px;font-weight:700;margin-bottom:4px">🔑 ${zh ? 'Gemini API Key（加密儲存於本機帳本）' : 'Gemini API Key (Encrypted in Local Vault)'}</div>
+                  <div style="font-size:10px;color:var(--text-muted);margin-bottom:6px">${zh ? '截圖僅由瀏覽器直接傳送至 Google Gemini API，絕不經由任何第三方伺服器。' : 'Screenshots are sent directly from your browser to Google Gemini API and nowhere else.'}</div>
                   <div style="display:flex;gap:6px">
                     <input id="mGeminiKey" type="password" class="num-input" style="flex:1;font-size:12px;padding:7px 8px" value="${state.geminiApiKey || ''}" placeholder="AIza..." />
                     <button class="btn-primary" style="padding:7px 10px;font-size:11px" onclick="saveGeminiApiKey('mGeminiKey')">${zh ? '儲存' : 'Save'}</button>
@@ -3613,7 +3862,12 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
               <button class="btn-primary" onclick="lookupTechTicker('dTechSearch')">${state.techLoading ? '⏳' : (state.lang==='zh'?'查詢分析':'Analyze')}</button>
             </div>
             <div class="grid-row3">
-              ${getActiveTechList().map((x, idx) => {
+              ${getActiveTechList().length === 0 ? `
+                <div class="card" style="grid-column:1 / -1;text-align:center;padding:30px 20px;color:var(--text-muted);font-size:13px;line-height:1.7">
+                  <div style="font-size:26px;margin-bottom:8px">📊</div>
+                  <div>${state.lang==='zh' ? '目前帳戶未持有股票或 ETF 資產，新增持倉後將自動顯示一個月技術走勢及支持／阻力位分析。' : 'No stock or ETF holdings in this profile yet. Add a holding to automatically display 1-month technical trends and support/resistance analysis.'}</div>
+                </div>
+              ` : getActiveTechList().map((x, idx) => {
                 const sl = x.sl !== undefined ? x.sl : x.sup;
                 const tp = x.tp !== undefined ? x.tp : x.res;
                 const span = (x.res - x.sup) || 1;
@@ -3739,7 +3993,7 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
 
                 <!-- Manual Add Asset to Simulator -->
                 <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle);display:flex;gap:8px;flex-wrap:wrap">
-                  <input id="newSimName" class="num-input" style="flex:2;min-width:120px" placeholder="Asset name (e.g. 3466.HK)" />
+                  <input id="newSimName" class="num-input" style="flex:2;min-width:120px" placeholder="Asset name (e.g. SPY, 2800.HK)" />
                   <input id="newSimYield" type="number" step="0.1" class="num-input" style="flex:1;min-width:75px" placeholder="Yield %" value="5.5" />
                   <button class="btn-primary" onclick="addSimAsset()">+ Add Asset</button>
                 </div>
@@ -3794,13 +4048,19 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
                     ${state.lastBackupAt ? new Date(state.lastBackupAt).toLocaleString() : (state.lang === 'zh' ? '尚未備份' : 'Never')}
                   </strong>
                 </div>
-                <div style="display:flex;gap:10px;flex-wrap:wrap">
-                  <button class="btn-primary" onclick="exportJsonBackup()">⬇️ ${state.lang === 'zh' ? '匯出本機備份 (Export JSON)' : 'Export JSON Backup'}</button>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+                  <button class="btn-primary" onclick="downloadExcelTemplate()">📄 ${state.lang === 'zh' ? '下載 Excel 範本 (Download Excel Template)' : 'Download Excel Template'}</button>
+                  <label class="btn-secondary" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+                    📊 ${state.lang === 'zh' ? '匯入 Excel (Import Excel)' : 'Import Excel'}
+                    <input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleTemplateUpload(this)" />
+                  </label>
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border-subtle)">
+                  <button class="btn-secondary" onclick="exportJsonBackup()">⬇️ ${state.lang === 'zh' ? '匯出本機備份 (Export JSON)' : 'Export JSON Backup'}</button>
                   <label class="btn-secondary" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
                     ⬆️ ${state.lang === 'zh' ? '匯入備份還原 (Import JSON)' : 'Import JSON Backup'}
                     <input type="file" accept=".json,application/json" style="display:none" onchange="importJsonBackup(event)" />
                   </label>
-                  <button class="btn-secondary" onclick="downloadJsonTemplate()">📄 ${state.lang === 'zh' ? '下載 JSON 範本 (Download JSON Template)' : 'Download JSON Template'}</button>
                 </div>
               </div>
 
@@ -3812,7 +4072,8 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
                     : `Current User: <strong style="color:var(--text-main)">${state.username}</strong><br/>Encryption: <span style="color:#10B981;font-weight:600">PBKDF2 + AES-GCM 256-bit Active</span> (ciphertext only in LocalStorage; key wiped on sign-out/close).`}
                 </div>
                 <div style="margin-bottom:14px;padding:10px 12px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle)">
-                  <div style="font-size:11px;font-weight:700;margin-bottom:6px">🔑 ${state.lang === 'zh' ? 'Gemini API Key（本機儲存，供「📸 上傳截圖更新結餘」使用）' : 'Gemini API Key (Local-only, for Screenshot Balance Scanner)'}</div>
+                  <div style="font-size:11px;font-weight:700;margin-bottom:4px">🔑 ${state.lang === 'zh' ? 'Gemini API Key（以 AES-GCM 加密儲存於本機帳本，供「📸 上傳截圖更新結餘」使用）' : 'Gemini API Key (Encrypted in Local Vault, for Screenshot Balance Scanner)'}</div>
+                  <div style="font-size:10px;color:var(--text-muted);margin-bottom:6px">${state.lang === 'zh' ? '私隱保護：截圖僅由瀏覽器直接傳送至 Google Gemini API，絕不經由任何第三方伺服器。' : 'Privacy: Screenshots are sent directly from your browser to Google Gemini API and nowhere else.'}</div>
                   <div style="display:flex;gap:8px">
                     <input id="dGeminiKey" type="password" class="num-input" style="flex:1" value="${state.geminiApiKey || ''}" placeholder="AIza..." />
                     <button class="btn-primary" onclick="saveGeminiApiKey('dGeminiKey')">${state.lang === 'zh' ? '儲存金鑰' : 'Save Key'}</button>
@@ -3838,13 +4099,15 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
 
         ${Array.isArray(state.scanPreviewRows) && state.scanPreviewRows.length ? `
           <div class="modal-backdrop">
-            <div class="modal-box" style="max-width:600px">
+            <div class="modal-box" style="max-width:640px">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-                <h3 style="font-size:15px;font-weight:800">📸 ${state.lang==='zh'?'確認截圖辨識結餘 (Review Scanned Balances)':'Review Scanned Balances'}</h3>
-                <button type="button" onclick="state.scanPreviewRows=null;render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
+                <h3 style="font-size:15px;font-weight:800">${state.scanSource === 'Excel_Import' ? (state.lang==='zh'?'📊 確認匯入 Excel 數據 (Review Excel Import)':'📊 Review Excel Import') : (state.lang==='zh'?'📸 確認截圖辨識結餘 (Review Scanned Balances)':'📸 Review Scanned Balances')}</h3>
+                <button type="button" onclick="state.scanPreviewRows=null;state.scanSource='';render()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
               </div>
               <div style="display:flex;flex-direction:column;gap:10px;max-height:58vh;overflow-y:auto;margin-bottom:14px">
-                ${state.scanPreviewRows.map((row, idx) => `
+                ${state.scanPreviewRows.map((row, idx) => {
+                  const matched = row.targetId && row.targetId !== "__NEW__" ? state.ledger.find(r => r.id === row.targetId) : null;
+                  return `
                   <div style="padding:10px;border-radius:10px;background:var(--bg-sub);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:8px">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
                       <select class="num-input" style="flex:1;font-size:12px" onchange="updateScanRow(${idx},'targetId',this.value)">
@@ -3853,6 +4116,16 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
                       </select>
                       <button type="button" class="icon-btn danger" style="padding:4px 8px;font-size:11px" onclick="removeScanRow(${idx})">✕</button>
                     </div>
+                    ${matched ? `
+                      <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 9px;border-radius:8px;background:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.3);font-size:11px">
+                        <span style="color:var(--text-muted)">${state.lang==='zh'?'結餘變更對比':'Balance Change'}:</span>
+                        <span style="font-weight:700">
+                          <span style="color:var(--text-muted)">${matched.ccy} ${Number(matched.local||0).toLocaleString()}</span>
+                          <span style="margin:0 6px;color:#3B82F6">→</span>
+                          <span style="color:#10B981">${row.ccy} ${Number(row.local||0).toLocaleString()}</span>
+                        </span>
+                      </div>
+                    ` : ""}
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
                       <input class="num-input" style="font-size:12px" value="${row.inst}" placeholder="Bank/Platform" onchange="updateScanRow(${idx},'inst',this.value)" />
                       <input class="num-input" style="font-size:12px" value="${row.name}" placeholder="Account Name" onchange="updateScanRow(${idx},'name',this.value)" />
@@ -3861,12 +4134,12 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
                       </select>
                       <input type="number" step="any" class="num-input" style="font-size:12px;font-weight:700" value="${row.local}" onchange="updateScanRow(${idx},'local',this.value)" />
                     </div>
-                  </div>
-                `).join("")}
+                  </div>`;
+                }).join("")}
               </div>
               <div style="display:flex;justify-content:flex-end;gap:8px">
-                <button type="button" class="btn-secondary" onclick="state.scanPreviewRows=null;render()">${state.lang==='zh'?'取消':'Cancel'}</button>
-                <button type="button" class="btn-primary" onclick="confirmScanBalanceUpdate()">✓ ${state.lang==='zh'?'確認更新 (Confirm Update)':'Confirm Update'}</button>
+                <button type="button" class="btn-secondary" onclick="state.scanPreviewRows=null;state.scanSource='';render()">${state.lang==='zh'?'取消':'Cancel'}</button>
+                <button type="button" class="btn-primary" onclick="confirmScanBalanceUpdate()">✓ ${state.lang==='zh'?'確認更新並加密儲存 (Confirm & Encrypt)':'Confirm & Encrypt'}</button>
               </div>
             </div>
           </div>
