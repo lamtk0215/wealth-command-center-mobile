@@ -483,7 +483,7 @@
       ...FX_TECH_BASE
     ];
 
-    const FX_MAP = { HKD: 1.0, USD: 7.78, CAD: 5.65, GBP: 9.92, AUD: 5.12, EUR: 8.45, JPY: 0.052, CNY: 1.08 };
+    const FX_MAP = { HKD: 1.0, USD: 7.78, CAD: 5.65, GBP: 9.92, AUD: 5.12, EUR: 8.45, JPY: 0.052, CNY: 1.08, CHF: 8.85, SGD: 5.82, NZD: 4.65 };
     const PALETTE = ["#3B82F6", "#10B981", "#F59E0B", "#8B5CF6", "#06B6D4", "#EC4899", "#F97316", "#14B8A6", "#6366F1"];
 
     const DEFAULT_SIM_ASSETS = [
@@ -3694,7 +3694,8 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
         }
         state.scanSource = "Gemini_Vision";
         const rawRows = items.map((it, idx) => {
-          const ccy = String(it.currency || it.ccy || "HKD").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
+          let ccy = String(it.currency || it.ccy || "HKD").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3);
+          if (ccy === "RMB" || ccy === "CNH") ccy = "CNY";
           const acctType = String(it.accountType || "");
           const isLiab = it.type === "Liability" || /credit|card|loan|mortgage/i.test(acctType);
           const inferredCls = /time\s*deposit|fixed/i.test(acctType) ? "定期存款"
@@ -3708,7 +3709,7 @@ Use positive plain numbers for 'balance' (no currency symbols or commas). Return
             name: String(it.accountName || it.name || acctType || `Detected Account ${idx + 1}`).trim(),
             cls: String(it.cls || inferredCls),
             type: isLiab ? "Liability" : "Asset",
-            ccy: FX_MAP[ccy] ? ccy : "HKD",
+            ccy: ccy.length === 3 ? ccy : "HKD",
             local: Math.abs(cleanImportNumber(it.balance !== undefined ? it.balance : it.local) || 0),
             sym: String(it.sym || "").toUpperCase(),
             yld: null,
