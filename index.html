@@ -388,41 +388,39 @@
     };
 
     const SEED_LEDGER = [
-      { id: "REC-001", type: "Asset", inst: "HSBC 匯豐", cls: "定期存款", sym: "TD-HSBC", name: "HSBC 3M HKD Time Deposit", ccy: "HKD", local: 620000, fx: 1.0, yld: 0.039, mat: "2027-02-15", src: "OCR_Scan", status: "Confirmed" },
-      { id: "REC-002", type: "Asset", inst: "HSBC 匯豐", cls: "活期現金", sym: "", name: "HSBC Premier Savings", ccy: "HKD", local: 310000, fx: 1.0, yld: 0.005, mat: "", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-003", type: "Asset", inst: "Standard Chartered 渣打", cls: "定期存款", sym: "TD-SCB", name: "SCB 6M High-Yield TD", ccy: "HKD", local: 540000, fx: 1.0, yld: 0.0385, mat: "2027-04-20", src: "OCR_Scan", status: "Confirmed" },
-      { id: "REC-004", type: "Asset", inst: "IBKR", cls: "債券/Bond", sym: "SGOV", name: "iShares 0-3M Treasury ETF", ccy: "USD", local: 64000, fx: 7.78, yld: 0.0485, mat: "", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-005", type: "Asset", inst: "IBKR", cls: "債券/Bond", sym: "TLT", name: "iShares 20+ Yr Treasury ETF", ccy: "USD", local: 32000, fx: 7.78, yld: 0.044, mat: "", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-006", type: "Asset", inst: "Longbridge", cls: "股票/ETF", sym: "2800.HK", name: "Tracker Fund of HK", ccy: "HKD", local: 320000, fx: 1.0, yld: 0.034, mat: "", src: "OCR_Scan", status: "Confirmed" },
-      { id: "REC-006-DUP", type: "Asset", inst: "Longbridge", cls: "股票/ETF", sym: "2800.HK", name: "Tracker Fund of HK", ccy: "HKD", local: 320000, fx: 1.0, yld: 0.034, mat: "", src: "OCR_Scan", status: "Pending_Review" },
-      { id: "REC-007", type: "Asset", inst: "Longbridge", cls: "股票/ETF", sym: "3466.HK", name: "Global X HS High Div ETF", ccy: "HKD", local: 215000, fx: 1.0, yld: 0.062, mat: "", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-008", type: "Asset", inst: "Manulife", cls: "退休金 Retirement Fund", sym: "", name: "HK Retirement Core Accumulation", ccy: "HKD", local: 460000, fx: 1.0, yld: 0.0, mat: "", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-009", type: "Asset", inst: "Self-Owned", cls: "物業 Property", sym: "", name: "Kowloon Residential Flat", ccy: "HKD", local: 7200000, fx: 1.0, yld: 0.0, mat: "", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-010", type: "Liability", inst: "BOCHK", cls: "按揭 Mortgage", sym: "", name: "Home Mortgage Loan", ccy: "HKD", local: 3350000, fx: 1.0, yld: 0.036, mat: "2048-06-01", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-011", type: "Liability", inst: "HSBC 匯豐", cls: "信用卡 Credit Card", sym: "", name: "HSBC Visa Signature Card", ccy: "HKD", local: 28500, fx: 1.0, yld: 0.0, mat: "2026-12-25", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-012", type: "Liability", inst: "Citibank", cls: "信用卡 Credit Card", sym: "", name: "Citi Cash Back Card", ccy: "HKD", local: 16200, fx: 1.0, yld: 0.0, mat: "2026-12-28", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-013", type: "Asset", inst: "HSBC 匯豐", cls: "金銀外匯", sym: "GOLD", name: "Spot Gold (GOLD)", ccy: "USD", local: 12000, fx: 7.78, yld: 0.0, mat: "", src: "Manual_Web", status: "Confirmed" },
-      { id: "REC-014", type: "Asset", inst: "HashKey / IBKR", cls: "加密貨幣 Crypto", sym: "BTC-USD", name: "Bitcoin (BTC)", ccy: "USD", local: 15000, fx: 7.78, yld: 0.0, mat: "", src: "Manual_Web", status: "Confirmed" }
+      { id: "REC-001", type: "Asset", inst: "Bank A", cls: "定期存款", sym: "TD-DEMO1", name: "Sample 3M Time Deposit", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.035, mat: "2027-03-01", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-002", type: "Asset", inst: "Bank A", cls: "活期現金", sym: "", name: "Sample Savings Account", ccy: "HKD", local: 25000, fx: 1.0, yld: 0.005, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-003", type: "Asset", inst: "Bank B", cls: "定期存款", sym: "TD-DEMO2", name: "Sample 6M Time Deposit", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.035, mat: "2027-06-01", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-004", type: "Asset", inst: "Brokerage Demo", cls: "債券/Bond", sym: "SGOV", name: "Sample Short-Term Bond ETF", ccy: "USD", local: 5000, fx: 7.78, yld: 0.045, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-005", type: "Asset", inst: "Brokerage Demo", cls: "債券/Bond", sym: "TLT", name: "Sample Long-Term Bond ETF", ccy: "USD", local: 2000, fx: 7.78, yld: 0.040, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-006", type: "Asset", inst: "Brokerage Demo", cls: "股票/ETF", sym: "2800.HK", name: "Sample Index ETF", ccy: "HKD", local: 20000, fx: 1.0, yld: 0.035, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-007", type: "Asset", inst: "Brokerage Demo", cls: "股票/ETF", sym: "3466.HK", name: "Sample Dividend ETF", ccy: "HKD", local: 15000, fx: 1.0, yld: 0.050, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-008", type: "Asset", inst: "Retirement Demo", cls: "退休金 Retirement Fund", sym: "", name: "Sample Retirement Fund", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-009", type: "Asset", inst: "Demo Property", cls: "物業 Property", sym: "", name: "Sample Residence", ccy: "HKD", local: 1000000, fx: 1.0, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-010", type: "Liability", inst: "Bank B", cls: "按揭 Mortgage", sym: "", name: "Sample Mortgage Loan", ccy: "HKD", local: 500000, fx: 1.0, yld: 0.035, mat: "2045-01-01", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-011", type: "Liability", inst: "Card Demo A", cls: "信用卡 Credit Card", sym: "", name: "Sample Credit Card A", ccy: "HKD", local: 5000, fx: 1.0, yld: 0.0, mat: "2027-01-15", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-012", type: "Asset", inst: "Bank A", cls: "金銀外匯", sym: "GOLD", name: "Sample Gold Allocation", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" },
+      { id: "REC-013", type: "Asset", inst: "Exchange Demo", cls: "加密貨幣 Crypto", sym: "BTC-USD", name: "Sample Crypto Allocation", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "Demo_Seed", status: "Confirmed" }
     ];
 
     const TECH_BASE = [
-      { sym: "SGOV", price: 100.52, entry: 100.40, high52w: 100.78, chg: +0.4, sup: 100.18, res: 100.68, trend: "Sideways", rsi: 54.2, vol: 1.1, yld: "4.85%", val: 497920,
+      { sym: "SGOV", price: 100.52, entry: 100.40, high52w: 100.78, chg: +0.4, sup: 100.18, res: 100.68, trend: "Sideways", rsi: 54.2, vol: 1.1, yld: "4.85%", val: 10000,
         patternZh: "窄幅橫行 · 短債防禦", patternEn: "Tight Range · Yield Defense",
         macroZh: "利率預期偏鷹（維持高息或加息風險），長債受壓反而利好 0–3 個月短線美債，幾乎零存續期風險且穩定鎖定 ~4.85% 現金息率。",
         macroEn: "Hawkish rate outlook pressures long bonds while favoring 0–3M T-Bills, locking in ~4.85% yield with minimal duration risk." },
-      { sym: "TLT", price: 91.40, entry: 91.00, high52w: 101.64, chg: -1.8, sup: 89.50, res: 94.80, trend: "Bearish", rsi: 27.4, vol: 14.8, yld: "4.40%", val: 248960,
+      { sym: "TLT", price: 91.40, entry: 91.00, high52w: 101.64, chg: -1.8, sup: 89.50, res: 94.80, trend: "Bearish", rsi: 27.4, vol: 14.8, yld: "4.40%", val: 10000,
         patternZh: "貼近支持位 · RSI 超賣", patternEn: "Near Support · RSI Oversold",
         macroZh: "市場傾向睇高息維持更久甚至再加息，20 年期長債息率抽升令 TLT 受壓（相對利好短線美債）；但 RSI 跌破 30 進入超賣區，接近 89.50 關鍵支持位。",
         macroEn: "Higher-for-longer / hike fears push long-end yields up, pressuring TLT (favoring short T-Bills); however RSI < 30 signals oversold near 89.50 support." },
-      { sym: "3466.HK", price: 10.68, entry: 10.50, high52w: 11.20, chg: +2.6, sup: 10.25, res: 11.05, trend: "Bullish", rsi: 62.8, vol: 13.5, yld: "6.20%", val: 215000,
+      { sym: "3466.HK", price: 10.68, entry: 10.50, high52w: 11.20, chg: +2.6, sup: 10.25, res: 11.05, trend: "Bullish", rsi: 62.8, vol: 13.5, yld: "6.20%", val: 10000,
         patternZh: "向上突破回測支持", patternEn: "Breakout & Support Retest",
         macroZh: "南向資金持續流入香港高息國企及銀行板塊，股價突破前橫行區後正回測支持位，兼享 6.2% 高息防守性。",
         macroEn: "Southbound inflows into HK high-dividend SOEs & banks; price broke above prior range and is retesting support with a 6.2% yield cushion." },
-      { sym: "2800.HK", price: 20.45, entry: 20.10, high52w: 22.80, chg: +3.2, sup: 19.60, res: 21.30, trend: "Bullish", rsi: 66.5, vol: 21.5, yld: "3.40%", val: 320000,
+      { sym: "2800.HK", price: 20.45, entry: 20.10, high52w: 22.80, chg: +3.2, sup: 19.60, res: 21.30, trend: "Bullish", rsi: 66.5, vol: 21.5, yld: "3.40%", val: 10000,
         patternZh: "橫行區間向上突破", patternEn: "Horizontal Range Breakout",
         macroZh: "受惠中港政策預期改善及估值修復，恒指放量突破近一個月橫行區間，短線留意 21.30 阻力位獲利回吐壓力。",
         macroEn: "Policy optimism & valuation re-rating drove an upward breakout from the 1M range; watch 21.30 resistance for near-term profit-taking." },
-      { sym: "TSLA", price: 342.50, entry: 330.00, high52w: 368.00, chg: +8.4, sup: 318.2, res: 359.8, trend: "Bullish", rsi: 74.2, vol: 54.2, yld: "0.00%", val: 217840,
+      { sym: "TSLA", price: 342.50, entry: 330.00, high52w: 368.00, chg: +8.4, sup: 318.2, res: 359.8, trend: "Bullish", rsi: 74.2, vol: 54.2, yld: "0.00%", val: 0,
         patternZh: "強勢突破 · RSI 超買", patternEn: "Momentum Breakout · Overbought",
         macroZh: "受 AI 自動駕駛及機器人敘事帶動，短線動能極強但 RSI 已升破 70 超買區且波幅高達 54%，不宜盲目追高，宜留意回測 318 支持。",
         macroEn: "AI/FSD momentum fuels strong rally, but RSI > 70 and 54% volatility flag pullback risk; watch 318 support on any retest." },
@@ -433,7 +431,7 @@
     ];
 
     const FX_TECH_BASE = [
-      { sym: "USD/HKD", price: 7.782, entry: 7.775, high52w: 7.848, chg: +0.12, sup: 7.752, res: 7.810, trend: "Sideways", rsi: 51.0, vol: 1.2, yld: "4.85%", val: 746880,
+      { sym: "USD/HKD", price: 7.782, entry: 7.775, high52w: 7.848, chg: +0.12, sup: 7.752, res: 7.810, trend: "Sideways", rsi: 51.0, vol: 1.2, yld: "4.85%", val: 10000,
         patternZh: "聯繫匯率中軸橫行", patternEn: "Peg Mid-Range Consolidation",
         macroZh: "受香港聯繫匯率制度（7.75–7.85）保護，美港息差收窄令匯價穩守中軸，適合按定存或美債息差靈活配置。",
         macroEn: "Anchored by HK's 7.75–7.85 peg; stable near mid-range, ideal for optimizing USD vs HKD deposit/T-Bill carry." },
@@ -441,7 +439,7 @@
         patternZh: "逼近 52 週低位 · 雙底測試", patternEn: "Near 52W Low · Double-Bottom Test",
         macroZh: "美元強勢及美日息差仍闊令日圓受壓，但 RSI 已跌穿 30 並逼近 52 週低位與日本央行干預警戒區，短線具技術反彈空間。",
         macroEn: "Strong USD and wide US-JP rate gap weigh on JPY, but RSI < 30 near 52W lows & BoJ intervention zone creates bounce potential." },
-      { sym: "AUD/HKD", price: 5.125, entry: 5.080, high52w: 5.380, chg: +1.85, sup: 4.980, res: 5.240, trend: "Bullish", rsi: 71.5, vol: 9.6, yld: "4.20%", val: 179200,
+      { sym: "AUD/HKD", price: 5.125, entry: 5.080, high52w: 5.380, chg: +1.85, sup: 4.980, res: 5.240, trend: "Bullish", rsi: 71.5, vol: 9.6, yld: "4.20%", val: 0,
         patternZh: "向上突破 · 短線超買", patternEn: "Upward Breakout · Overbought",
         macroZh: "澳洲央行立場相對偏鷹加上大宗商品價格企穩，澳元突破短期阻力並提供 4.2% 息率，但 RSI > 70 宜待回測 5.05–5.08 吸納。",
         macroEn: "Hawkish RBA & firmer commodities lifted AUD above resistance with 4.2% yield; RSI > 70 suggests waiting for a 5.05–5.08 pullback." },
@@ -460,7 +458,7 @@
     ];
 
     const CRYPTO_TECH_BASE = [
-      { sym: "BTC-USD", price: 96500, entry: 89000, high52w: 108000, chg: +6.8, sup: 88500, res: 104500, trend: "Bullish", rsi: 64.5, vol: 58.0, iv: 58.0, yld: "0.00%", val: 116700,
+      { sym: "BTC-USD", price: 96500, entry: 89000, high52w: 108000, chg: +6.8, sup: 88500, res: 104500, trend: "Bullish", rsi: 64.5, vol: 58.0, iv: 58.0, yld: "0.00%", val: 10000,
         patternZh: "高位通道整固 · 機構買盤支撐", patternEn: "High Channel Consolidation · ETF Inflows",
         macroZh: "現貨 ETF 持續錄得淨流入，比特幣於高位區間整固，留意 88,500 支持及 104,500 阻力。",
         macroEn: "Spot ETF inflows support BTC consolidation; watch 88,500 support and 104,500 resistance." },
@@ -475,7 +473,7 @@
     ];
 
     const GOLD_FX_TECH_BASE = [
-      { sym: "GOLD", price: 3700.0, entry: 3650.0, high52w: 3820.0, chg: +4.6, sup: 3580.0, res: 3820.0, trend: "Bullish", rsi: 68.4, vol: 22.7, iv: 22.7, yld: "0.00%", val: 93360,
+      { sym: "GOLD", price: 3700.0, entry: 3650.0, high52w: 3820.0, chg: +4.6, sup: 3580.0, res: 3820.0, trend: "Bullish", rsi: 68.4, vol: 22.7, iv: 22.7, yld: "0.00%", val: 10000,
         patternZh: "現貨黃金 · 避險趨勢強勢", patternEn: "Spot Gold · Safe-Haven Uptrend",
         macroZh: "各國央行持續增持黃金加上避險需求，以 22.7% IV 計算 1 個月 68% 波幅區間清晰，回測支持可分注。",
         macroEn: "Central bank buying & safe-haven demand underpin gold; 22.7% IV defines a clear 1M 68% expected range." },
@@ -2277,22 +2275,22 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
           }
         },
         exportedAt: new Date().toISOString(),
-        cashPool: 250000,
+        cashPool: 25000,
         simAssets: [
-          { id: "sim-1", name: "SGOV 0-3M Treasury ETF", yieldPct: 4.85, pct: 50, color: "emerald" },
-          { id: "sim-2", name: "3M HKD Time Deposit", yieldPct: 3.80, pct: 30, color: "gold" }
+          { id: "sim-1", name: "Sample Bond ETF", yieldPct: 4.50, pct: 50, color: "emerald" },
+          { id: "sim-2", name: "Sample Time Deposit", yieldPct: 3.50, pct: 30, color: "gold" }
         ],
         ledger: [
-          { id: "TPL-001", type: "Asset", inst: "HSBC 匯豐", cls: "活期現金", sym: "", name: "HKD Savings Account (Sample)", ccy: "HKD", local: 250000, fx: 1.0, yld: 0.005, mat: "", src: "JSON_Template", status: "Confirmed" },
-          { id: "TPL-002", type: "Asset", inst: "Standard Chartered 渣打", cls: "定期存款", sym: "TD-SCB", name: "3M HKD Time Deposit (Sample)", ccy: "HKD", local: 400000, fx: 1.0, yld: 0.038, mat: "2027-03-31", src: "JSON_Template", status: "Confirmed" },
-          { id: "TPL-003", type: "Asset", inst: "IBKR", cls: "債券/Bond", sym: "SGOV", name: "iShares 0-3M Treasury ETF (Sample)", ccy: "USD", local: 40000, fx: 7.78, yld: 0.0485, mat: "", src: "JSON_Template", status: "Confirmed" },
-          { id: "TPL-004", type: "Asset", inst: "Longbridge", cls: "股票/ETF", sym: "2800.HK", name: "Tracker Fund of HK (Sample)", ccy: "HKD", local: 200000, fx: 1.0, yld: 0.035, mat: "", src: "JSON_Template", status: "Confirmed" },
-          { id: "TPL-005", type: "Asset", inst: "HSBC 匯豐", cls: "金銀外匯", sym: "GOLD", name: "Spot Gold Allocation (Sample)", ccy: "USD", local: 10000, fx: 7.78, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
-          { id: "TPL-006", type: "Asset", inst: "Exchange / Wallet", cls: "加密貨幣 Crypto", sym: "BTC-USD", name: "Bitcoin Spot (Sample)", ccy: "USD", local: 8000, fx: 7.78, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
-          { id: "TPL-007", type: "Asset", inst: "Manulife", cls: "退休金 Retirement Fund", sym: "", name: "Retirement Core Fund (Sample)", ccy: "HKD", local: 350000, fx: 1.0, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
-          { id: "TPL-008", type: "Asset", inst: "Self-Owned", cls: "物業 Property", sym: "", name: "Primary Residence (Sample)", ccy: "HKD", local: 6500000, fx: 1.0, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
-          { id: "TPL-009", type: "Liability", inst: "BOCHK", cls: "按揭 Mortgage", sym: "", name: "Home Mortgage Loan (Sample)", ccy: "HKD", local: 3000000, fx: 1.0, yld: 0.036, mat: "2048-06-01", src: "JSON_Template", status: "Confirmed" },
-          { id: "TPL-010", type: "Liability", inst: "HSBC 匯豐", cls: "信用卡 Credit Card", sym: "", name: "Visa Signature Statement (Sample)", ccy: "HKD", local: 18500, fx: 1.0, yld: 0.0, mat: "2027-01-15", src: "JSON_Template", status: "Confirmed" }
+          { id: "TPL-001", type: "Asset", inst: "Bank A", cls: "活期現金", sym: "", name: "Sample Savings Account", ccy: "HKD", local: 25000, fx: 1.0, yld: 0.005, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-002", type: "Asset", inst: "Bank B", cls: "定期存款", sym: "TD-DEMO", name: "Sample 3M Time Deposit", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.035, mat: "2027-03-31", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-003", type: "Asset", inst: "Brokerage Demo", cls: "債券/Bond", sym: "SGOV", name: "Sample Short-Term Bond ETF", ccy: "USD", local: 2000, fx: 7.78, yld: 0.045, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-004", type: "Asset", inst: "Brokerage Demo", cls: "股票/ETF", sym: "2800.HK", name: "Sample Index ETF", ccy: "HKD", local: 20000, fx: 1.0, yld: 0.035, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-005", type: "Asset", inst: "Bank A", cls: "金銀外匯", sym: "GOLD", name: "Sample Gold Allocation", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-006", type: "Asset", inst: "Exchange Demo", cls: "加密貨幣 Crypto", sym: "BTC-USD", name: "Sample Crypto Spot", ccy: "USD", local: 1000, fx: 7.78, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-007", type: "Asset", inst: "Retirement Demo", cls: "退休金 Retirement Fund", sym: "", name: "Sample Retirement Fund", ccy: "HKD", local: 50000, fx: 1.0, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-008", type: "Asset", inst: "Demo Property", cls: "物業 Property", sym: "", name: "Sample Residence", ccy: "HKD", local: 1000000, fx: 1.0, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-009", type: "Liability", inst: "Bank B", cls: "按揭 Mortgage", sym: "", name: "Sample Mortgage Loan", ccy: "HKD", local: 500000, fx: 1.0, yld: 0.035, mat: "2045-01-01", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-010", type: "Liability", inst: "Card Demo A", cls: "信用卡 Credit Card", sym: "", name: "Sample Credit Card", ccy: "HKD", local: 5000, fx: 1.0, yld: 0.0, mat: "2027-01-15", src: "JSON_Template", status: "Confirmed" }
         ]
       };
       const blob = new Blob([JSON.stringify(template, null, 2)], { type: "application/json;charset=utf-8;" });
@@ -2415,8 +2413,9 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
     // ---------- Demo Mode ----------
     function loadDemoData() {
       state.ledger = JSON.parse(JSON.stringify(SEED_LEDGER));
-      state.cashPool = 500000;
-      state.simAssets = JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+      state.cashPool = 25000;
+      state.cashPoolCustom = false;
+      state.simAssets = buildSimAssetsFromLedger();
       state.isDemo = true;
       state.dupIds = [];
       state.dupScanned = false;
@@ -2696,8 +2695,9 @@ Use positive numbers for 'local'. If a credit card balance or loan is shown, set
       state.cryptoKey = null;
       state.vaultSalt = null;
       state.ledger = JSON.parse(JSON.stringify(SEED_LEDGER));
-      state.cashPool = 500000;
-      state.simAssets = JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+      state.cashPool = 25000;
+      state.cashPoolCustom = false;
+      state.simAssets = buildSimAssetsFromLedger();
       state.isDemo = true;
       const demoNw = computeBothNetWorths();
       state.lastSnapshot = { netWorth: demoNw.netWorth * 0.976, netWorthExclProp: demoNw.netWorthExclProp * 0.976, updatedAt: Date.now() - 3 * 86400000 };
