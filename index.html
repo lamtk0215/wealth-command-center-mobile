@@ -355,6 +355,22 @@
   <!-- SheetJS (bundled locally for offline .xlsx/.xls/.csv parsing; no CDN dependency) -->
   <script src="./xlsx.full.min.js"></script>
   <script>
+    // Priority #1: Capture Google OAuth #access_token into sessionStorage BEFORE any PIN screen renders
+    (function captureGdriveOAuthHashEarly() {
+      try {
+        const h = window.location.hash || "";
+        if (!h || !h.includes("access_token=")) return;
+        const params = new URLSearchParams(h.slice(1));
+        const token = params.get("access_token");
+        const expiresIn = parseInt(params.get("expires_in") || "3600", 10);
+        if (token) {
+          sessionStorage.setItem("gdrive_oauth_token", token);
+          sessionStorage.setItem("gdrive_oauth_expiry", String(Date.now() + Math.max(60, expiresIn - 60) * 1000));
+          sessionStorage.setItem("gdrive_oauth_just_returned", "1");
+          history.replaceState(null, "", window.location.origin + window.location.pathname + window.location.search);
+        }
+      } catch {}
+    })();
     const T = {
       zh: {
         title: "財富指揮中心", sub: "Wealth Command Centre",
@@ -2760,9 +2776,29 @@ Return ONLY valid JSON:
         { name: "PBKDF2", salt: saltBytes, iterations: 100000, hash: "SHA-256" },
         baseKey,
         { name: "AES-GCM", length: 256 },
-        false,
+        true,
         ["encrypt", "decrypt"]
       );
+    }
+
+    async function saveTabSession() {
+      try {
+        if (!state.authed || !state.username) return;
+        if (state.isDemo && state.vaultHash === "DEMO") {
+          sessionStorage.setItem("wcc_tab_session_v1", JSON.stringify({ isDemo: true, username: "demo", vaultHash: "DEMO" }));
+          return;
+        }
+        if (state.cryptoKey && state.vaultSalt && state.vaultHash) {
+          const rawKey = await crypto.subtle.exportKey("raw", state.cryptoKey);
+          sessionStorage.setItem("wcc_tab_session_v1", JSON.stringify({
+            isDemo: false,
+            username: state.username,
+            vaultHash: state.vaultHash,
+            rawKeyB64: bufToB64(new Uint8Array(rawKey)),
+            saltB64: bufToB64(state.vaultSalt)
+          }));
+        }
+      } catch {}
     }
 
     let _saveChain = Promise.resolve();
@@ -2813,6 +2849,7 @@ Return ONLY valid JSON:
 
     function clearMemoryState() {
       state.authed = false;
+      try { sessionStorage.removeItem("wcc_tab_session_v1"); } catch {}
       state.geminiApiKey = "";
       state.excludedTechSymbols = [];
       state.customTechWatchlist = [];
@@ -2961,6 +2998,12 @@ Return ONLY valid JSON:
 
     async function onGdriveTokenReady(accessToken) {
       state.gdriveAccessToken = accessToken;
+      try {
+        if (accessToken && !sessionStorage.getItem("gdrive_oauth_token")) {
+          sessionStorage.setItem("gdrive_oauth_token", accessToken);
+          sessionStorage.setItem("gdrive_oauth_expiry", String(Date.now() + 3500 * 1000));
+        }
+      } catch {}
       state.notice = state.lang === "zh"
         ? "✓ 已安全連結 Google Drive（僅授權 appDataFolder 隱藏空間）。"
         : "✓ Connected to Google Drive (appDataFolder scope only).";
@@ -2990,13 +3033,18 @@ Return ONLY valid JSON:
 
     function handleGdriveOAuthHashCallback() {
       try {
-        const h = window.location.hash || "";
-        if (!h || !h.includes("access_token=")) return;
-        const params = new URLSearchParams(h.slice(1));
-        const token = params.get("access_token");
-        if (token) {
-          history.replaceState(null, "", window.location.origin + window.location.pathname + window.location.search);
+        const token = sessionStorage.getItem("gdrive_oauth_token");
+        const exp = parseInt(sessionStorage.getItem("gdrive_oauth_expiry") || "0", 10);
+        if (token && (!exp || Date.now() < exp)) {
+          if (sessionStorage.getItem("gdrive_oauth_just_returned") === "1") {
+            sessionStorage.removeItem("gdrive_oauth_just_returned");
+            state.mobileTab = "data";
+            state.tab = "tab5";
+          }
           onGdriveTokenReady(token);
+        } else if (token && exp && Date.now() >= exp) {
+          sessionStorage.removeItem("gdrive_oauth_token");
+          sessionStorage.removeItem("gdrive_oauth_expiry");
         }
       } catch {}
     }
@@ -3010,18 +3058,20 @@ Return ONLY valid JSON:
         render();
         return;
       }
-      // On iPhone / iPad / Mobile Safari & iOS PWA: use standard OAuth 2.0 Redirect Flow with explicit response_type=token
+      // On iPhone / iPad / Mobile Safari & iOS PWA: save tab session then use standard OAuth 2.0 Redirect Flow
       if (isIosOrMobileSafari()) {
-        const redirectUri = window.location.origin + window.location.pathname;
-        const params = new URLSearchParams({
-          client_id: cid,
-          redirect_uri: redirectUri,
-          response_type: "token",
-          scope: "https://www.googleapis.com/auth/drive.appdata",
-          include_granted_scopes: "true",
-          prompt: "select_account"
+        saveTabSession().finally(() => {
+          const redirectUri = window.location.origin + window.location.pathname;
+          const params = new URLSearchParams({
+            client_id: cid,
+            redirect_uri: redirectUri,
+            response_type: "token",
+            scope: "https://www.googleapis.com/auth/drive.appdata",
+            include_granted_scopes: "true",
+            prompt: "select_account"
+          });
+          window.location.assign("https://accounts.google.com/o/oauth2/v2/auth?" + params.toString());
         });
-        window.location.assign("https://accounts.google.com/o/oauth2/v2/auth?" + params.toString());
         return;
       }
       if (!window.google || !google.accounts || !google.accounts.oauth2) {
@@ -3045,7 +3095,6 @@ Return ONLY valid JSON:
       });
       client.requestAccessToken({ prompt: state.gdriveAccessToken ? "" : "consent" });
     }
-    handleGdriveOAuthHashCallback();
 
     async function pushEncryptedGdriveSync(silent = false) {
       if (!state.gdriveAccessToken) {
@@ -4229,6 +4278,7 @@ Return ONLY valid JSON:
         : "";
       state.authed = true;
       await saveVaultData();
+      await saveTabSession();
       render();
     }
 
@@ -4327,6 +4377,7 @@ Return ONLY valid JSON:
       const demoNw = computeBothNetWorths();
       state.lastSnapshot = { netWorth: demoNw.netWorth * 0.976, netWorthExclProp: demoNw.netWorthExclProp * 0.976, updatedAt: Date.now() - 3 * 86400000 };
       state.notice = "";
+      saveTabSession();
       render();
     }
 
@@ -5924,11 +5975,66 @@ Return ONLY valid JSON:
       `;
     }
 
-    if (Object.keys(getRegisteredUsers()).length === 0) {
-      enterPublicDemoMode();
-    } else {
+    async function bootstrapApp() {
+      let restored = false;
+      try {
+        const rawSess = sessionStorage.getItem("wcc_tab_session_v1");
+        if (rawSess) {
+          const sess = JSON.parse(rawSess);
+          if (sess && sess.isDemo && sess.vaultHash === "DEMO") {
+            enterPublicDemoMode();
+            restored = true;
+          } else if (sess && sess.username && sess.vaultHash && sess.rawKeyB64 && sess.saltB64) {
+            const rawKey = b64ToBuf(sess.rawKeyB64);
+            const salt = b64ToBuf(sess.saltB64);
+            const key = await crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+            const rawVault = localStorage.getItem("wcc_vault_" + sess.vaultHash);
+            let loaded = null;
+            if (rawVault) {
+              const obj = JSON.parse(rawVault);
+              if (obj && obj.v === 2 && obj.enc === "AES-GCM" && obj.iv && obj.ct) {
+                const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBuf(obj.iv) }, key, b64ToBuf(obj.ct));
+                loaded = JSON.parse(new TextDecoder().decode(plain));
+              }
+            }
+            state.username = sess.username;
+            state.vaultHash = sess.vaultHash;
+            state.vaultSalt = salt;
+            state.cryptoKey = key;
+            if (loaded && Array.isArray(loaded.ledger)) {
+              state.ledger = loaded.ledger;
+              state.cashPool = typeof loaded.cashPool === "number" ? loaded.cashPool : 0;
+              state.simAssets = Array.isArray(loaded.simAssets) ? loaded.simAssets : JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+              state.lastBackupAt = loaded.lastBackupAt || null;
+              state.isDemo = !!loaded.isDemo;
+              if (loaded.reportCcy && REPORT_CCYS.includes(loaded.reportCcy)) state.reportCcy = loaded.reportCcy;
+              state.annualExpenseHkd = typeof loaded.annualExpenseHkd === "number" ? loaded.annualExpenseHkd : null;
+              state.fireTargetHkd = typeof loaded.fireTargetHkd === "number" ? loaded.fireTargetHkd : null;
+              state.monthlyFixedIncomeHkd = typeof loaded.monthlyFixedIncomeHkd === "number" ? loaded.monthlyFixedIncomeHkd : 0;
+              state.monthlyFixedIncomesHkd = Array.isArray(loaded.monthlyFixedIncomesHkd) && loaded.monthlyFixedIncomesHkd.length === 12 ? loaded.monthlyFixedIncomesHkd : null;
+              state.monthlyExpensesHkd = Array.isArray(loaded.monthlyExpensesHkd) && loaded.monthlyExpensesHkd.length === 12 ? loaded.monthlyExpensesHkd : null;
+              state.lastSnapshot = loaded.lastSnapshot || null;
+              state.geminiApiKey = typeof loaded.geminiApiKey === "string" ? loaded.geminiApiKey : "";
+              state.excludedTechSymbols = Array.isArray(loaded.excludedTechSymbols) ? loaded.excludedTechSymbols : [];
+              state.customTechWatchlist = Array.isArray(loaded.customTechWatchlist) ? loaded.customTechWatchlist : [];
+            } else {
+              state.ledger = [];
+            }
+            state.authed = true;
+            restored = true;
+          }
+        }
+      } catch {}
+
+      if (!restored) {
+        if (Object.keys(getRegisteredUsers()).length === 0) {
+          enterPublicDemoMode();
+        }
+      }
+      handleGdriveOAuthHashCallback();
       render();
     }
+    bootstrapApp();
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
