@@ -2039,6 +2039,63 @@
       render();
     }
 
+    function downloadJsonTemplate() {
+      const template = {
+        app: "Wealth Command Centre",
+        version: "1.3",
+        template: true,
+        _guide: {
+          zh: "此為財富指揮中心標準 JSON 範本。請將下方範例數值替換為您的實際資產與負債，儲存後於「匯入備份還原 (Import JSON)」上傳即可自動以 PBKDF2 + AES-GCM 256-bit 加密儲存於本機。",
+          en: "Standard Wealth Command Centre JSON template. Replace the placeholder values below with your own assets & liabilities, then import via 'Import JSON' (encrypted locally with PBKDF2 + AES-GCM 256-bit).",
+          validTypes: ["Asset", "Liability"],
+          validClasses: ["活期現金", "定期存款", "股票/ETF", "債券/Bond", "金銀外匯", "加密貨幣 Crypto", "退休金 Retirement Fund", "物業 Property", "按揭 Mortgage", "信用卡 Credit Card", "保險 Insurance"],
+          fields: {
+            id: "Unique record ID (e.g. REC-001)",
+            type: "Asset or Liability",
+            inst: "Bank or broker name (e.g. HSBC, IBKR)",
+            cls: "Asset/Liability category from validClasses",
+            sym: "Ticker symbol (optional, e.g. SGOV, 2800.HK, GOLD, BTC-USD)",
+            name: "Item description",
+            ccy: "Currency code (HKD, USD, GBP, AUD, CAD, EUR, JPY, CNY)",
+            local: "Amount in local currency (positive number)",
+            fx: "FX rate to HKD (e.g. 1.0 for HKD, 7.78 for USD)",
+            yld: "Annual yield as decimal (e.g. 0.045 for 4.5%)",
+            mat: "Maturity or due date YYYY-MM-DD (optional)",
+            status: "Confirmed or Pending_Review"
+          }
+        },
+        exportedAt: new Date().toISOString(),
+        cashPool: 250000,
+        simAssets: [
+          { id: "sim-1", name: "SGOV 0-3M Treasury ETF", yieldPct: 4.85, pct: 50, color: "emerald" },
+          { id: "sim-2", name: "3M HKD Time Deposit", yieldPct: 3.80, pct: 30, color: "gold" }
+        ],
+        ledger: [
+          { id: "TPL-001", type: "Asset", inst: "HSBC 匯豐", cls: "活期現金", sym: "", name: "HKD Savings Account (Sample)", ccy: "HKD", local: 250000, fx: 1.0, yld: 0.005, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-002", type: "Asset", inst: "Standard Chartered 渣打", cls: "定期存款", sym: "TD-SCB", name: "3M HKD Time Deposit (Sample)", ccy: "HKD", local: 400000, fx: 1.0, yld: 0.038, mat: "2027-03-31", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-003", type: "Asset", inst: "IBKR", cls: "債券/Bond", sym: "SGOV", name: "iShares 0-3M Treasury ETF (Sample)", ccy: "USD", local: 40000, fx: 7.78, yld: 0.0485, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-004", type: "Asset", inst: "Longbridge", cls: "股票/ETF", sym: "2800.HK", name: "Tracker Fund of HK (Sample)", ccy: "HKD", local: 200000, fx: 1.0, yld: 0.035, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-005", type: "Asset", inst: "HSBC 匯豐", cls: "金銀外匯", sym: "GOLD", name: "Spot Gold Allocation (Sample)", ccy: "USD", local: 10000, fx: 7.78, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-006", type: "Asset", inst: "Exchange / Wallet", cls: "加密貨幣 Crypto", sym: "BTC-USD", name: "Bitcoin Spot (Sample)", ccy: "USD", local: 8000, fx: 7.78, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-007", type: "Asset", inst: "Manulife", cls: "退休金 Retirement Fund", sym: "", name: "Retirement Core Fund (Sample)", ccy: "HKD", local: 350000, fx: 1.0, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-008", type: "Asset", inst: "Self-Owned", cls: "物業 Property", sym: "", name: "Primary Residence (Sample)", ccy: "HKD", local: 6500000, fx: 1.0, yld: 0.0, mat: "", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-009", type: "Liability", inst: "BOCHK", cls: "按揭 Mortgage", sym: "", name: "Home Mortgage Loan (Sample)", ccy: "HKD", local: 3000000, fx: 1.0, yld: 0.036, mat: "2048-06-01", src: "JSON_Template", status: "Confirmed" },
+          { id: "TPL-010", type: "Liability", inst: "HSBC 匯豐", cls: "信用卡 Credit Card", sym: "", name: "Visa Signature Statement (Sample)", ccy: "HKD", local: 18500, fx: 1.0, yld: 0.0, mat: "2027-01-15", src: "JSON_Template", status: "Confirmed" }
+        ]
+      };
+      const blob = new Blob([JSON.stringify(template, null, 2)], { type: "application/json;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "wcc_template_sample.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      state.notice = state.lang === "zh"
+        ? "✓ 已下載標準 JSON 範本 (wcc_template_sample.json)，填寫後可透過「匯入備份還原」一鍵載入。"
+        : "✓ Downloaded JSON template (wcc_template_sample.json). Edit and import via 'Import JSON'.";
+      render();
+    }
+
     function importJsonBackup(event) {
       const file = event.target.files[0];
       if (!file) return;
@@ -2046,21 +2103,72 @@
       reader.onload = async (e) => {
         try {
           const parsed = JSON.parse(e.target.result);
-          if (!parsed || !Array.isArray(parsed.ledger)) {
-            throw new Error(state.lang === "zh" ? "備份檔格式無效（缺少 ledger 陣列）" : "Invalid backup format (missing ledger array)");
+          const rawLedger = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.ledger) ? parsed.ledger : null);
+          if (!rawLedger) {
+            throw new Error(state.lang === "zh"
+              ? "JSON 格式無效（需為包含 ledger 陣列的備份/範本檔，或資產項目陣列）"
+              : "Invalid JSON structure (expected a backup/template object with a 'ledger' array, or a raw array of entries)");
           }
-          state.ledger = parsed.ledger;
-          state.cashPool = typeof parsed.cashPool === "number" ? parsed.cashPool : 0;
-          state.simAssets = Array.isArray(parsed.simAssets) ? parsed.simAssets : JSON.parse(JSON.stringify(DEFAULT_SIM_ASSETS));
+          const validatedLedger = [];
+          for (let i = 0; i < rawLedger.length; i++) {
+            const r = rawLedger[i];
+            if (!r || typeof r !== "object") {
+              throw new Error(state.lang === "zh" ? `第 ${i + 1} 筆資料不是有效物件` : `Entry #${i + 1} is not a valid object`);
+            }
+            const localAmt = Number(r.local);
+            if (!Number.isFinite(localAmt) || localAmt < 0) {
+              throw new Error(state.lang === "zh" ? `第 ${i + 1} 筆資料的金額 (local) 無效` : `Entry #${i + 1} has an invalid numeric 'local' amount`);
+            }
+            const ccy = String(r.ccy || "HKD").toUpperCase();
+            const fxNum = Number(r.fx);
+            const yldNum = Number(r.yld || 0);
+            validatedLedger.push({
+              id: String(r.id || `IMP-${Date.now().toString().slice(-4)}-${i + 1}`),
+              type: r.type === "Liability" ? "Liability" : "Asset",
+              inst: String(r.inst || "Imported"),
+              region: r.region && REGION_PROTECT[r.region] ? r.region : undefined,
+              cls: String(r.cls || (r.type === "Liability" ? "信用卡 Credit Card" : "活期現金")),
+              sym: String(r.sym || "").toUpperCase(),
+              name: String(r.name || r.sym || `Entry ${i + 1}`),
+              ccy,
+              local: localAmt,
+              fx: Number.isFinite(fxNum) && fxNum > 0 ? fxNum : (FX_MAP[ccy] || 1.0),
+              yld: Number.isFinite(yldNum) ? (yldNum > 1 ? yldNum / 100 : yldNum) : 0,
+              mat: String(r.mat || ""),
+              src: String(r.src || (parsed && parsed.template ? "JSON_Template" : "JSON_Backup")),
+              status: r.status === "Pending_Review" ? "Pending_Review" : "Confirmed"
+            });
+          }
+          const isTemplate = Boolean(Array.isArray(parsed) || (parsed && parsed.template));
+          state.ledger = validatedLedger;
+          if (!Array.isArray(parsed) && typeof parsed.cashPool === "number" && Number.isFinite(parsed.cashPool) && parsed.cashPool >= 0) {
+            state.cashPool = parsed.cashPool;
+            state.cashPoolCustom = true;
+          } else {
+            state.cashPoolCustom = false;
+          }
+          if (!Array.isArray(parsed) && Array.isArray(parsed.simAssets) && parsed.simAssets.length > 0) {
+            state.simAssets = parsed.simAssets
+              .filter(a => a && typeof a === "object" && a.name)
+              .map((a, idx) => ({
+                id: String(a.id || `sim-${Date.now()}-${idx}`),
+                name: String(a.name),
+                yieldPct: Number.isFinite(Number(a.yieldPct)) ? Math.max(0, Number(a.yieldPct)) : 0,
+                pct: Number.isFinite(Number(a.pct)) ? Math.max(0, Math.min(100, Number(a.pct))) : 0,
+                color: String(a.color || "emerald")
+              }));
+          } else {
+            state.simAssets = buildSimAssetsFromLedger();
+          }
           state.isDemo = false;
           state.dupIds = [];
           state.dupScanned = false;
           await saveVaultData();
           state.notice = state.lang === "zh"
-            ? `✓ 已成功還原備份（共 ${state.ledger.length} 筆紀錄，已自動加密儲存）。`
-            : `✓ Restored backup (${state.ledger.length} records, encrypted & saved).`;
+            ? `✓ 已成功匯入${isTemplate ? ' JSON 範本' : '備份'}（共 ${state.ledger.length} 筆紀錄，已以 AES-GCM 256-bit 加密儲存）。`
+            : `✓ Imported ${isTemplate ? 'JSON template' : 'backup'} (${state.ledger.length} records, encrypted with AES-GCM 256-bit & saved).`;
         } catch (err) {
-          state.notice = (state.lang === "zh" ? "✗ 匯入備份失敗：" : "✗ Backup import failed: ") + err.message;
+          state.notice = (state.lang === "zh" ? "✗ 匯入 JSON 失敗：" : "✗ JSON import failed: ") + err.message;
         }
         event.target.value = "";
         render();
@@ -2743,9 +2851,10 @@
               <div style="display:flex;flex-direction:column;gap:8px">
                 <button class="btn-primary" style="width:100%;padding:11px" onclick="exportJsonBackup()">⬇️ ${zh ? '匯出本地備份 (.json)' : 'Export Local Backup (.json)'}</button>
                 <label class="btn-secondary" style="width:100%;padding:11px;text-align:center;cursor:pointer">
-                  ⬆️ ${zh ? '匯入還原 (.json)' : 'Import Restore (.json)'}
+                  ⬆️ ${zh ? '匯入備份還原 (.json)' : 'Import Restore (.json)'}
                   <input type="file" accept=".json,application/json" style="display:none" onchange="importJsonBackup(event)" />
                 </label>
+                <button class="btn-secondary" style="width:100%;padding:11px" onclick="downloadJsonTemplate()">📄 ${zh ? '下載 JSON 範本 (Download JSON Template)' : 'Download JSON Template'}</button>
                 ${!state.isDemo ? `<button class="btn-secondary" style="width:100%;padding:10px" onclick="state.showChangePinModal=true;render()">🔑 ${zh ? '更改登入密碼' : 'Change Login PIN'}</button>` : ""}
                 <button class="icon-btn danger" style="width:100%;padding:10px;font-weight:700" onclick="handleSignOut()">${t.signOut}</button>
               </div>
@@ -3464,6 +3573,7 @@
                     ⬆️ ${state.lang === 'zh' ? '匯入備份還原 (Import JSON)' : 'Import JSON Backup'}
                     <input type="file" accept=".json,application/json" style="display:none" onchange="importJsonBackup(event)" />
                   </label>
+                  <button class="btn-secondary" onclick="downloadJsonTemplate()">📄 ${state.lang === 'zh' ? '下載 JSON 範本 (Download JSON Template)' : 'Download JSON Template'}</button>
                 </div>
               </div>
 
