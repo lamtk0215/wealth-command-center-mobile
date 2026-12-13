@@ -3098,6 +3098,26 @@ Return ONLY valid JSON:
       client.requestAccessToken({ prompt: state.gdriveAccessToken ? "" : "consent" });
     }
 
+    function readActiveGdrivePassphrase() {
+      const mEl = document.getElementById("mGdrivePass");
+      const dEl = document.getElementById("dGdrivePass");
+      const domVal = (mEl && mEl.value) ? mEl.value : ((dEl && dEl.value) ? dEl.value : "");
+      const val = (domVal || state.gdrivePassphrase || "").trim();
+      if (val) state.gdrivePassphrase = val;
+      return val;
+    }
+
+    function setGdriveStatus(type, text) {
+      state.gdriveStatusMsg = { type, text };
+      document.querySelectorAll(".gdrive-sync-status-bar").forEach(el => {
+        el.textContent = text;
+        el.style.display = "block";
+        el.style.background = type === "error" ? "rgba(239,68,68,0.12)" : type === "ok" ? "rgba(16,185,129,0.12)" : "rgba(59,130,246,0.12)";
+        el.style.borderColor = type === "error" ? "rgba(239,68,68,0.5)" : type === "ok" ? "rgba(16,185,129,0.45)" : "rgba(59,130,246,0.45)";
+        el.style.color = type === "error" ? "#EF4444" : type === "ok" ? "#10B981" : "#3B82F6";
+      });
+    }
+
     function getActiveGdriveToken() {
       if (state.gdriveAccessToken) return state.gdriveAccessToken;
       try {
@@ -3112,22 +3132,32 @@ Return ONLY valid JSON:
     }
 
     async function pushEncryptedGdriveSync(silent = false) {
-      const token = getActiveGdriveToken();
-      if (!token) {
+      if (!silent) setGdriveStatus("info", state.lang === "zh" ? "[Push] 正在檢查密碼與 Google Drive 授權..." : "[Push] Checking passphrase & Google Drive token...");
+      const pass = readActiveGdrivePassphrase();
+      if (!pass) {
         if (!silent) {
-          const msg = state.lang === "zh" ? "找不到 Google 授權 Token，請先按「🔗 連結 Google Drive」重新授權。" : "Missing Google OAuth token. Please tap 'Connect Google Drive' first.";
-          state.gdriveStatusMsg = { type: "error", text: msg };
-          state.notice = "⚠️ " + msg;
+          const msg = state.lang === "zh" ? "❌ 尚未讀取到同步加密密碼，請重新輸入" : "❌ Sync passphrase is empty. Please enter it first.";
+          setGdriveStatus("error", msg);
+          state.notice = msg;
           render();
         }
         return;
       }
-      const pass = (state.gdrivePassphrase || "").trim();
       if (pass.length < 4) {
         if (!silent) {
-          const msg = state.lang === "zh" ? "請先輸入至少 4 位元的「私人同步加密密碼 (Sync Passphrase)」。" : "Enter a Sync Passphrase (min 4 chars) first.";
-          state.gdriveStatusMsg = { type: "error", text: msg };
-          state.notice = "⚠️ " + msg;
+          const msg = state.lang === "zh" ? "❌ 同步加密密碼長度不足（至少 4 位元）" : "❌ Sync passphrase must be at least 4 characters.";
+          setGdriveStatus("error", msg);
+          state.notice = msg;
+          render();
+        }
+        return;
+      }
+      const token = getActiveGdriveToken();
+      if (!token) {
+        if (!silent) {
+          const msg = state.lang === "zh" ? "❌ 未取得 Google Drive Token，請重新授權" : "❌ Missing Google Drive token. Please reconnect.";
+          setGdriveStatus("error", msg);
+          state.notice = msg;
           render();
         }
         return;
@@ -3135,7 +3165,7 @@ Return ONLY valid JSON:
       state.gdriveSyncBusy = true;
       state.gdriveSyncAction = "push";
       if (!silent) {
-        state.gdriveStatusMsg = { type: "info", text: state.lang === "zh" ? "⏳ 正在本機加密並上傳至 Google Drive..." : "⏳ Encrypting locally & uploading to Google Drive..." };
+        setGdriveStatus("info", state.lang === "zh" ? "⏳ 正在本機 AES-256-GCM 加密並上傳至 Google Drive..." : "⏳ Encrypting locally (AES-256-GCM) & uploading...");
         render();
       }
       try {
@@ -3160,6 +3190,7 @@ Return ONLY valid JSON:
           },
           body: multipartBody
         });
+        if (resp.status === 401) throw new Error(state.lang === "zh" ? "HTTP 401 授權已失效，請按「🔄 重新授權」再試" : "HTTP 401 OAuth expired. Tap Reconnect.");
         if (!resp.ok) throw new Error(`Upload HTTP ${resp.status}`);
         state.gdriveLastSyncAt = encrypted.updatedAt;
         state.gdriveCloudModifiedAt = encrypted.updatedAt;
@@ -3167,16 +3198,16 @@ Return ONLY valid JSON:
         try { localStorage.setItem("wcc_gdrive_last_sync", encrypted.updatedAt); } catch {}
         if (!silent) {
           const okMsg = state.lang === "zh"
-            ? `✓ 已以 AES-256-GCM 加密上傳（${payload.profileCount} 個 Profile、${payload.activeLedgerCount} 筆紀錄）。`
-            : `✓ Encrypted & pushed (${payload.profileCount} profile(s), ${payload.activeLedgerCount} records).`;
-          state.gdriveStatusMsg = { type: "ok", text: okMsg };
-          state.notice = "☁️ " + okMsg;
+            ? `✅ 已加密上傳至 Google Drive（${payload.profileCount} 個 Profile、${payload.activeLedgerCount} 筆紀錄）。`
+            : `✅ Encrypted & pushed (${payload.profileCount} profile(s), ${payload.activeLedgerCount} records).`;
+          setGdriveStatus("ok", okMsg);
+          state.notice = okMsg;
         }
       } catch (err) {
         if (!silent) {
-          const errMsg = (state.lang === "zh" ? "雲端加密上傳失敗：" : "Cloud push failed: ") + (err.message || err);
-          state.gdriveStatusMsg = { type: "error", text: errMsg };
-          state.notice = "✗ " + errMsg;
+          const errMsg = "❌ " + (state.lang === "zh" ? "雲端加密上傳失敗：" : "Cloud push failed: ") + (err.message || err);
+          setGdriveStatus("error", errMsg);
+          state.notice = errMsg;
         }
       } finally {
         state.gdriveSyncBusy = false;
@@ -3186,35 +3217,45 @@ Return ONLY valid JSON:
     }
 
     async function pullEncryptedGdriveSync() {
-      const token = getActiveGdriveToken();
-      if (!token) {
-        const msg = state.lang === "zh" ? "找不到 Google 授權 Token（或已過期），請先按「🔗 連結 Google Drive」重新授權。" : "Google OAuth token missing or expired. Please tap 'Connect Google Drive'.";
-        state.gdriveStatusMsg = { type: "error", text: msg };
-        state.notice = "⚠️ " + msg;
+      // Immediately update status banner on click so iOS Safari gives instant visual feedback
+      setGdriveStatus("info", state.lang === "zh" ? "[Pull] 正在檢查密碼與 Google Drive 授權..." : "[Pull] Checking passphrase & Google Drive authorization...");
+      const pass = readActiveGdrivePassphrase();
+      if (!pass) {
+        const msg = state.lang === "zh" ? "❌ 尚未讀取到同步加密密碼，請重新輸入" : "❌ Sync passphrase not found. Please enter it again.";
+        setGdriveStatus("error", msg);
+        state.notice = msg;
         render();
         return;
       }
-      const pass = (state.gdrivePassphrase || "").trim();
-      if (pass.length < 4) {
-        const msg = state.lang === "zh" ? "請先輸入「私人同步加密密碼 (Sync Passphrase)」再按下載並解密。" : "Please enter your Sync Passphrase before pulling & decrypting.";
-        state.gdriveStatusMsg = { type: "error", text: msg };
-        state.notice = "⚠️ " + msg;
+      const token = getActiveGdriveToken();
+      if (!token) {
+        const msg = state.lang === "zh" ? "❌ 未取得 Google Drive Token，請重新授權" : "❌ Missing Google Drive Token. Please reconnect.";
+        setGdriveStatus("error", msg);
+        state.notice = msg;
         render();
         return;
       }
       state.gdriveSyncBusy = true;
       state.gdriveSyncAction = "pull";
-      state.gdriveStatusMsg = { type: "info", text: state.lang === "zh" ? "⏳ 正在從雲端下載並解密..." : "⏳ Downloading & decrypting from Google Drive..." };
+      setGdriveStatus("info", state.lang === "zh" ? "⏳ 正在連線 Google Drive appDataFolder 搜尋備份檔..." : "⏳ Connecting to Google Drive appDataFolder...");
       render();
       try {
         const existing = await findGdriveSyncFile(token);
-        if (!existing) throw new Error(state.lang === "zh" ? "雲端找不到加密備份檔 (wcc_vault_encrypted.json)，請先於另一部裝置按「加密並上傳 (Push)」。" : "No encrypted cloud backup (wcc_vault_encrypted.json) found. Push from another device first.");
+        if (!existing) {
+          throw new Error(state.lang === "zh" ? "找不到雲端加密備份檔 (wcc_vault_encrypted.json)，請先於 Laptop 按「加密並上傳 (Push)」" : "No cloud backup file (wcc_vault_encrypted.json) found");
+        }
+        state.gdriveCloudModifiedAt = existing.modifiedTime || state.gdriveCloudModifiedAt;
+        setGdriveStatus("info", state.lang === "zh" ? "⏳ 正在下載加密備份並以密碼解密..." : "⏳ Downloading encrypted backup & decrypting...");
         const resp = await fetch(`https://www.googleapis.com/drive/v3/files/${existing.id}?alt=media`, {
           headers: { Authorization: `Bearer ${token}` }
         });
+        if (resp.status === 401) throw new Error(state.lang === "zh" ? "HTTP 401 授權已失效，請按「🔄 重新授權」再試" : "HTTP 401 OAuth token expired. Please reconnect.");
         if (!resp.ok) throw new Error(`Download HTTP ${resp.status}`);
         const encObj = await resp.json();
         const decrypted = await decryptCloudVault(pass, encObj);
+        if (!decrypted || typeof decrypted !== "object" || (!decrypted.activeSnapshot && !decrypted.vaults)) {
+          throw new Error(state.lang === "zh" ? "解密後資料結構異常，請確認備份版本" : "Decrypted payload structure is invalid");
+        }
         state.gdrivePullPreview = {
           updatedAt: encObj.updatedAt || existing.modifiedTime || decrypted.exportedAt,
           profileCount: decrypted.profileCount || Object.keys(decrypted.vaults || {}).length || 1,
@@ -3223,13 +3264,16 @@ Return ONLY valid JSON:
           payload: decrypted
         };
         state.gdriveNewerAvailable = null;
-        state.gdriveStatusMsg = { type: "ok", text: state.lang === "zh" ? "✓ 已解密雲端備份，請於彈窗確認套用。" : "✓ Decrypted cloud backup. Confirm in modal to apply." };
+        setGdriveStatus("ok", state.lang === "zh" ? "✅ 解密成功，請於彈窗確認並套用資料..." : "✅ Decrypted successfully. Confirm in modal to apply...");
       } catch (err) {
-        const msg = err.name === "OperationError"
-          ? (state.lang === "zh" ? "解密失敗：同步加密密碼不正確，請重新確認密碼。" : "Decryption failed: incorrect Sync Passphrase.")
+        const rawMsg = err.name === "OperationError"
+          ? (state.lang === "zh" ? "密碼錯誤（AES-GCM 解密失敗），請檢查大小寫與拼字" : "Incorrect Sync Passphrase (AES-GCM decryption failed)")
           : (err.message || String(err));
-        state.gdriveStatusMsg = { type: "error", text: msg };
-        state.notice = "✗ " + msg;
+        const msg = rawMsg.includes("401")
+          ? (state.lang === "zh" ? "❌ HTTP 401 授權失效，請按「🔄 重新授權」再試" : "❌ HTTP 401 Authorization expired. Tap Reconnect.")
+          : ("❌ " + rawMsg);
+        setGdriveStatus("error", msg);
+        state.notice = msg;
       } finally {
         state.gdriveSyncBusy = false;
         state.gdriveSyncAction = "";
@@ -3261,10 +3305,11 @@ Return ONLY valid JSON:
           state.isDemo = false;
           await saveVaultData();
         }
-        state.gdriveLastSyncAt = prev.updatedAt || new Date().toISOString();
+        state.gdriveLastSyncAt = new Date().toISOString();
+        state.gdriveCloudModifiedAt = prev.updatedAt || state.gdriveLastSyncAt;
         try { localStorage.setItem("wcc_gdrive_last_sync", state.gdriveLastSyncAt); } catch {}
         state.gdrivePullPreview = null;
-        state.gdriveStatusMsg = { type: "ok", text: state.lang === "zh" ? `✓ 已成功套用雲端備份（${prev.profileCount} 個 Profile、${prev.recordCount} 筆紀錄）。` : `✓ Applied cloud backup (${prev.profileCount} profile(s), ${prev.recordCount} records).` };
+        state.gdriveStatusMsg = { type: "ok", text: state.lang === "zh" ? `✅ 解密並套用完成（${prev.profileCount} 個 Profile、${prev.recordCount} 筆紀錄），可切換至「總覽」查看最新資產。` : `✅ Applied cloud backup (${prev.profileCount} profile(s), ${prev.recordCount} records).` };
         state.notice = state.gdriveStatusMsg.text;
         await saveTabSession();
         hideTip();
@@ -3297,7 +3342,7 @@ Return ONLY valid JSON:
               <button class="btn-primary" style="font-size:11px;padding:7px 12px" onclick="connectGoogleDriveOAuth()">${connected ? (zh ? '🔄 重新授權' : 'Reconnect') : (zh ? '🔗 連結 Google Drive' : 'Connect Google Drive')}</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-              <input type="password" class="num-input" style="flex:1;min-width:160px;font-size:12px;padding:7px 9px" value="${state.gdrivePassphrase || ''}" placeholder="${zh ? '私人同步加密密碼 (Sync Passphrase，僅存於記憶體)' : 'Sync Passphrase (memory-only)'}" oninput="state.gdrivePassphrase=this.value" />
+              <input id="${isMobile ? 'mGdrivePass' : 'dGdrivePass'}" type="password" class="num-input" style="flex:1;min-width:160px;font-size:12px;padding:7px 9px" value="${state.gdrivePassphrase || ''}" placeholder="${zh ? '私人同步加密密碼 (Sync Passphrase，僅存於記憶體)' : 'Sync Passphrase (memory-only)'}" oninput="state.gdrivePassphrase=this.value" onchange="state.gdrivePassphrase=this.value" />
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:var(--text-secondary)">
               <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
@@ -3314,11 +3359,9 @@ Return ONLY valid JSON:
             <button type="button" class="btn-primary" style="padding:9px;font-size:12px" ${state.gdriveSyncBusy ? 'disabled' : ''} onclick="pushEncryptedGdriveSync(false)">${state.gdriveSyncBusy && state.gdriveSyncAction==='push' ? (zh ? '⏳ 加密上傳中...' : '⏳ Pushing...') : (zh ? '⬆️ 加密並上傳 (Push)' : '⬆️ Encrypt & Push')}</button>
             <button type="button" class="btn-secondary" style="padding:9px;font-size:12px" ${state.gdriveSyncBusy ? 'disabled' : ''} onclick="pullEncryptedGdriveSync()">${state.gdriveSyncBusy && state.gdriveSyncAction==='pull' ? (zh ? '⏳ 下載並解密中...' : '⏳ Pulling...') : (zh ? '⬇️ 下載並解密 (Pull)' : '⬇️ Pull & Decrypt')}</button>
           </div>
-          ${state.gdriveStatusMsg && state.gdriveStatusMsg.text ? `
-            <div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;font-size:11px;font-weight:700;line-height:1.45;background:${state.gdriveStatusMsg.type==='error' ? 'rgba(239,68,68,0.12)' : state.gdriveStatusMsg.type==='ok' ? 'rgba(16,185,129,0.12)' : 'rgba(59,130,246,0.12)'};border:1px solid ${state.gdriveStatusMsg.type==='error' ? 'rgba(239,68,68,0.5)' : state.gdriveStatusMsg.type==='ok' ? 'rgba(16,185,129,0.45)' : 'rgba(59,130,246,0.45)'};color:${state.gdriveStatusMsg.type==='error' ? '#EF4444' : state.gdriveStatusMsg.type==='ok' ? '#10B981' : '#3B82F6'}">
-              ${state.gdriveStatusMsg.text}
-            </div>
-          ` : ''}
+          <div class="gdrive-sync-status-bar" style="display:${state.gdriveStatusMsg && state.gdriveStatusMsg.text ? 'block' : 'none'};margin-bottom:8px;padding:8px 10px;border-radius:8px;font-size:11px;font-weight:700;line-height:1.45;background:${state.gdriveStatusMsg?.type==='error' ? 'rgba(239,68,68,0.12)' : state.gdriveStatusMsg?.type==='ok' ? 'rgba(16,185,129,0.12)' : 'rgba(59,130,246,0.12)'};border:1px solid ${state.gdriveStatusMsg?.type==='error' ? 'rgba(239,68,68,0.5)' : state.gdriveStatusMsg?.type==='ok' ? 'rgba(16,185,129,0.45)' : 'rgba(59,130,246,0.45)'};color:${state.gdriveStatusMsg?.type==='error' ? '#EF4444' : state.gdriveStatusMsg?.type==='ok' ? '#10B981' : '#3B82F6'}">
+            ${state.gdriveStatusMsg?.text || ''}
+          </div>
           <div style="font-size:10px;color:var(--text-muted);margin-bottom:8px;display:flex;flex-direction:column;gap:3px;padding:7px 9px;border-radius:8px;background:var(--bg-sub)">
             <div>${zh ? '目前登入 Google 帳號：' : 'Google Account: '}<b>${state.gdriveUserEmail || (connected ? (zh ? '已授權連線' : 'Connected') : (zh ? '未連結' : 'Not Connected'))}</b></div>
             <div>${zh ? '上次本機同步時間：' : 'Last Local Sync: '}<b>${state.gdriveLastSyncAt ? new Date(state.gdriveLastSyncAt).toLocaleString() : (zh ? '尚未同步' : 'Never')}</b></div>

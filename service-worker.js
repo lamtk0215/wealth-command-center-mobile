@@ -1,7 +1,8 @@
-const CACHE_NAME = "wcc-offline-v2";
+const CACHE_NAME = "wcc-offline-v3";
 const CORE_ASSETS = [
   "./",
   "./index.html",
+  "./xlsx.full.min.js",
   "./manifest.json",
   "./icon.svg"
 ];
